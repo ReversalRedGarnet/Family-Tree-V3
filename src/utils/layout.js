@@ -554,25 +554,33 @@ function computeDownWidths(sortedGens, fromGen, byGen, relationships) {
 // convention used everywhere in this file — with the same conditional one-slot gap between
 // branches that computeDownWidths reserved room for. Returns the slot just past the cluster's own
 // reserved span, i.e. the caller's next starting point before any between-CLUSTER gap is added.
+//
+// A couple can arrive here with only ONE slot reserved. When neither partner has a recorded
+// parent but one has siblings, computeDownWidths grouped them apart (clusterIdentityKey) and
+// measured two singles, while this row groups them together (clusterKeyOf). Centring two cards in
+// one slot starts them a slot early, which is fine while that slot is empty; `firstFree` is what
+// stops them landing on the branch before them when it isn't.
 function placeClusterBranches(branches, startSlot, gen, people, downWidths) {
   const { branchWidth, branchHasKids } = downWidths;
   let slot = startSlot;
+  let firstFree = -Infinity;
   branches.forEach((ids, i) => {
     if (i > 0) {
       const prevFirstId = branches[i - 1][0];
       if (branchHasKids.get(`${gen}:${prevFirstId}`) && branchHasKids.get(`${gen}:${ids[0]}`)) slot += 1;
     }
     const width = branchWidth.get(`${gen}:${ids[0]}`) ?? ids.length;
-    const offset = Math.floor((width - ids.length) / 2);
+    const first = Math.max(slot + Math.floor((width - ids.length) / 2), firstFree);
+    firstFree = first + ids.length;
     ids.forEach((id, j) => {
       people[id] = {
         ...people[id],
         placed: false,
         placedGen: gen,
-        position: { x: slotX(slot + offset + j), y: rowY(gen) },
+        position: { x: slotX(first + j), y: rowY(gen) },
       };
     });
-    slot += width;
+    slot = Math.max(slot + width, firstFree);
   });
   return slot;
 }
