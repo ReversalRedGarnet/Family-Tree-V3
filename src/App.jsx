@@ -776,7 +776,9 @@ export default function App() {
                 onSelect: remove(rel),
               })),
             ];
-      setContextMenu({ open: true, x: e.evt.clientX, y: e.evt.clientY, items });
+      // A touch event has no position of its own; the finger that lifted does.
+      const at = e.evt.changedTouches?.[0] ?? e.evt;
+      setContextMenu({ open: true, x: at.clientX, y: at.clientY, items });
     },
     [relationships, tree, pushToast, nameOf, openEditLink]
   );
