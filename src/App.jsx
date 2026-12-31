@@ -21,7 +21,6 @@ import {
   findDuplicatePerson,
 } from './utils/validation';
 import {
-  parentsOf,
   activePartnersOf,
   planSiblingMerge,
   inferSiblingType,
@@ -400,13 +399,22 @@ export default function App() {
         // Directly above the child.
         opts = { anchorIds: [pending.childId] };
       } else if (pending.kind === 'sibling' && pending.siblingId) {
-        const shared = parentsOf(pending.siblingId, relationships);
+        const parentLinks = Object.values(relationships).filter(
+          (rel) => rel.kind === 'parent' && rel.b === pending.siblingId
+        );
         buildLinks = (id) => {
           // The anchor's own link to the newcomer: parent links to their
           // shared parents when the anchor has any on record (the stronger,
-          // more informative fact), otherwise a plain sibling link.
-          const initial = shared.length
-            ? shared.map((parentId) => ({ kind: 'parent', a: parentId, b: id }))
+          // more informative fact), otherwise a plain sibling link. Each
+          // parent link keeps its own kind: with no type it would read as a
+          // birth parent, which an adoptive or step parent is not.
+          const initial = parentLinks.length
+            ? parentLinks.map((rel) => ({
+                kind: 'parent',
+                a: rel.a,
+                b: id,
+                details: rel.type ? { type: rel.type } : {},
+              }))
             : [{ kind: 'sibling', a: pending.siblingId, b: id }];
 
           // Same transitive guarantee "Link two people" already gets from

@@ -236,3 +236,32 @@ describe('the same tree open in two tabs', () => {
     expect(screen.getByText(/Saving is paused in this tab/)).toBeTruthy();
   });
 });
+
+describe('Add a sibling', () => {
+  // Kid has one adoptive parent and one whose link predates the type field.
+  const family = {
+    version: 1,
+    people: { a: P('a', 'Ann', 360), b: P('b', 'Bea', 562), k: { ...P('k', 'Kid', 461), position: { x: 461, y: 330 } } },
+    relationships: {
+      r1: { id: 'r1', kind: 'parent', a: 'a', b: 'k', type: 'adoptive' },
+      r2: { id: 'r2', kind: 'parent', a: 'b', b: 'k' },
+    },
+  };
+
+  it("copies each parent link's own type, never turning an adoptive parent into a birth one", () => {
+    window.localStorage.setItem(KEY, JSON.stringify(family));
+    render(h(App));
+    act(() => canvas.props.onPersonContextMenu('k', 400, 300));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add a sibling' }));
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Sib' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' }).pop());
+
+    const { people, relationships } = JSON.parse(window.localStorage.getItem(KEY));
+    const sib = Object.values(people).find((p) => p.firstName === 'Sib');
+    const links = Object.values(relationships).filter((r) => r.b === sib.id);
+    expect(links.map((r) => [r.kind, r.a, r.type]).sort()).toEqual([
+      ['parent', 'a', 'adoptive'],
+      ['parent', 'b', undefined],
+    ]);
+  });
+});

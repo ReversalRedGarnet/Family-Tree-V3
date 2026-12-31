@@ -180,7 +180,8 @@ src/
     otherwise just to this person. Separated, divorced and widowed partners
     are never assumed.
   - **Add a sibling** links the newcomer to the same parents if any are on
-    record, otherwise as a plain sibling, and joins them to the person's
+    record, with the same kind of link to each (an adoptive parent stays
+    adoptive), otherwise as a plain sibling, and joins them to the person's
     whole sibling group.
 
 Only first name, last name, gender and living status are asked for up front;
