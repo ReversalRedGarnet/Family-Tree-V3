@@ -476,7 +476,9 @@ in the sidebar:
 - an age over 120;
 - a birth parent born after the child, under 12 at the birth, or over 75
   years older;
-- a partnership that ends before it starts.
+- a partnership that ends before it starts;
+- more than two birth parents;
+- partners who have the same two birth parents.
 
 When the person form is set to Alive, any year of death is cleared on save, so
 the "living with a year of death" warning only comes from data saved

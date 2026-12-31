@@ -427,7 +427,7 @@ export default function Sidebar({
       </Section>
 
       {warnings.length > 0 && (
-        <Section title={`Worth a look (${warnings.length})`} hint="Nothing here blocks you — just dates that look odd.">
+        <Section title={`Worth a look (${warnings.length})`} hint="Nothing here blocks you — just dates and links that look odd.">
           <ul className="space-y-2">
             {warnings.map((w, i) => (
               <li key={`${w.personId}-${i}`}>
