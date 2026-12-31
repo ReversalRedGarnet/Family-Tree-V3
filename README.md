@@ -637,7 +637,9 @@ controls.
 - **Ongoing saves.** After that, every change is uploaded about 2.5 seconds
   after you stop editing. Nothing is uploaded while nothing changes. A
   failed upload is retried a few times with growing delays before an error is
-  shown, and a retry sends the tree as it is by then.
+  shown, and a retry sends the tree as it is by then. The sidebar shows
+  **Synced to Drive** with a green dot, or **Syncing…** with a pulsing cyan
+  one.
 - **Another device's save isn't overwritten.** Just before each upload the app
   checks whether Drive has changed since this device last synced. If it holds
   a different tree, you get the same question as at sign-in and nothing is
