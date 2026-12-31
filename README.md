@@ -302,8 +302,8 @@ several.
 - **Tab** stays inside the top dialog.
 - **Enter** in any field of the person form saves it, except in Notes, where
   it starts a new line.
-- **Gender**, **Living status** and the export **Look** work like radio buttons:
-  one Tab stop each, and the arrow keys choose.
+- **Gender**, **Living status**, **Kind of siblings** and the export **Look**
+  work like radio buttons: one Tab stop each, and the arrow keys choose.
 - When a dialog closes, focus goes back to whatever opened it. After an
   **Unlink**, it moves to the next link in the list.
 - Fields that have an (i) hint are labelled for screen readers, with the hint

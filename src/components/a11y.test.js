@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { createElement as h } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import PersonModal from './PersonModal';
 import RelationshipModal from './RelationshipModal';
 import ToastStack from './ToastStack';
@@ -47,7 +47,28 @@ describe('fields with an (i) hint are labelled (M3)', () => {
 
   it('Kind of siblings names its choice group', () => {
     render(linkModal('sibling'));
-    expect(screen.getByRole('group', { name: 'Kind of siblings' })).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'Kind of siblings' })).toBeTruthy();
+  });
+
+  it('Fully biological / Other say which one is chosen, and the arrow keys choose', () => {
+    render(linkModal('sibling'));
+    const radio = (name) => screen.getByRole('radio', { name });
+    const chosen = () => ['Fully biological', 'Other'].filter((name) => radio(name).getAttribute('aria-checked') === 'true');
+    expect(chosen()).toEqual(['Fully biological']);
+
+    fireEvent.click(radio('Other'));
+    expect(chosen()).toEqual(['Other']);
+    expect(screen.getByRole('combobox', { name: 'Kind of siblings' }).value).toBe('half');
+
+    // Choosing Other again keeps the kind picked in the list.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Kind of siblings' }), { target: { value: 'step' } });
+    fireEvent.click(radio('Other'));
+    expect(screen.getByRole('combobox', { name: 'Kind of siblings' }).value).toBe('step');
+
+    radio('Other').focus();
+    fireEvent.keyDown(radio('Other'), { key: 'ArrowLeft' });
+    expect(chosen()).toEqual(['Fully biological']);
+    expect(document.activeElement).toBe(radio('Fully biological'));
   });
 });
 
