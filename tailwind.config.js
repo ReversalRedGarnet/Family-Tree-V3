@@ -5,9 +5,6 @@ export default {
     extend: {
       colors: {
         paper: '#F6FAFB',      // the board — soft off-white with a cyan cast
-        // Unused as a colour, but it also turns `shadow-card` into a white
-        // shadow colour; removing it would change how shadows look (AUDIT F12).
-        card: '#FFFFFF',
         ink: '#103A44',        // deep teal-ink, never pure black
         // Secondary text. 4.9:1 on cyan-wash, 5.2:1 on paper, 5.5:1 on white.
         mist: '#4E6E77',
@@ -27,6 +24,8 @@ export default {
         // only — see the licensing note in index.html.
         display: ['"Proxima Nova"', 'proxima-nova', 'system-ui', 'sans-serif'],
       },
+      // Never give a colour one of these names: `shadow-<name>` would then
+      // set that colour instead of drawing the shadow.
       boxShadow: {
         card: '0 1px 2px rgba(16,58,68,0.06), 0 6px 16px rgba(16,58,68,0.08)',
         lift: '0 4px 12px rgba(16,58,68,0.10), 0 16px 40px rgba(16,58,68,0.14)',

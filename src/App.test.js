@@ -698,3 +698,28 @@ describe('Save a copy and Open a copy', () => {
     expect(screen.queryByRole('button', { name: /older save/ })).toBe(null);
   });
 });
+
+describe('the menu of a line', () => {
+  const at = () => {
+    const { left, top } = screen.getByRole('menu').style;
+    return [left, top];
+  };
+
+  it.each([
+    ['clicked', { type: 'mouseup', clientX: 200, clientY: 300 }],
+    // A touch has no position of its own; the finger that lifted does.
+    ['tapped', { type: 'touchend', touches: [], changedTouches: [{ clientX: 200, clientY: 300 }] }],
+  ])('opens where the line was %s', (_, evt) => {
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        version: 1,
+        people: { a: P('a', 'Ann', 360), b: P('b', 'Bea', 562) },
+        relationships: { r: { id: 'r', kind: 'partner', a: 'a', b: 'b' } },
+      })
+    );
+    render(h(App));
+    act(() => canvas.props.onRelationshipClick('r', { evt }));
+    expect(at()).toEqual(['200px', '300px']);
+  });
+});

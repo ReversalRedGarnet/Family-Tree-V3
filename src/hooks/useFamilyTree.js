@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { COLOR_THEMES, DEFAULT_GENDER, MAX_HISTORY, ORIGIN_X } from '../utils/constants';
 import { computeGenerations } from '../utils/generations';
 import { autoLayout, reflowAll, rowY, settleDroppedX } from '../utils/layout';
@@ -111,6 +111,11 @@ export function useFamilyTree() {
   // Replaces the whole selection at once — the marquee (drag-box) gesture,
   // which has no notion of "additive" the way a shift-click does.
   const selectMany = useCallback((ids) => setSelectedIds([...new Set(ids)]), []);
+
+  // Undo and redo can take someone off the board while they're selected.
+  useEffect(() => {
+    setSelectedIds((prev) => (prev.every((id) => people[id]) ? prev : prev.filter((id) => people[id])));
+  }, [people]);
 
   // ---------- People ----------
 

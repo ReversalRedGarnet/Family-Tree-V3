@@ -194,3 +194,33 @@ describe('undo hygiene (M7, L6)', () => {
     expect(result.current.relationships).toEqual({});
   });
 });
+
+describe('the selection only ever holds people on the board', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('undoing an added person drops them, and keeps everyone else selected', () => {
+    const { result, a } = setup();
+    let c;
+    act(() => {
+      c = result.current.addRelative({ firstName: 'Cy' });
+    });
+    act(() => result.current.selectMany([a, c]));
+    act(() => result.current.undo());
+    expect(result.current.people[c]).toBeUndefined();
+    expect(result.current.selectedIds).toEqual([a]);
+    // Coming back doesn't select them again.
+    act(() => result.current.redo());
+    expect(result.current.selectedIds).toEqual([a]);
+  });
+
+  it('redoing a delete drops the person it removes again', () => {
+    const { result, a, b } = setup();
+    act(() => result.current.deletePerson(b));
+    act(() => result.current.undo());
+    act(() => result.current.selectMany([a, b]));
+    act(() => result.current.redo());
+    expect(result.current.selectedIds).toEqual([a]);
+  });
+});
