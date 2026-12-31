@@ -183,7 +183,7 @@ export function useFamilyTree() {
 
   // Removes several people and all their links in ONE commit: one undo
   // brings everyone back, however many were selected. (One commit each
-  // used to push the start state out of the 50-step history past 50.)
+  // would push the start state out of the 50-step history past 50.)
   const deleteMany = useCallback(
     (ids) => {
       const doomed = new Set(ids);

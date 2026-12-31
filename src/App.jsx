@@ -906,8 +906,8 @@ export default function App() {
 
       if (e.key === 'Escape') {
         // With any dialog open, Escape belongs to the dialog on top, which
-        // closes itself (Modal.jsx). Acting here too used to close the link
-        // dialog even when another dialog sat above it, losing its choices.
+        // closes itself (Modal.jsx). Acting here too would close the dialog
+        // underneath as well, losing what was entered in it.
         if (openModalCount() > 0) return;
         // The panel over the board on a phone is the next thing on top,
         // unless a menu is open over it. The selection stays.

@@ -29,7 +29,7 @@ export function hasStorage() {
 //
 // Everything that reaches state from outside (this browser's save, an opened
 // copy, or a file on Drive) goes through here first. Rendering assumes every person is an
-// object with string names and a numeric position; one `null` entry used to
+// object with string names and a numeric position; one `null` entry would
 // crash the board on every load, with no way back short of clearing site
 // data. Unknown extra fields are kept, so nothing written by a newer build is
 // thrown away just because this one doesn't use it.

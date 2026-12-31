@@ -1,7 +1,7 @@
 // Everyone's links, looked up by person.
 //
-// Finding one person's links used to mean reading every link on the board,
-// and Tidy and the warnings ask that for everybody, several times over. The
+// Tidy and the warnings ask for everybody's links, several times over, and
+// reading every link on the board each time is slow on a large tree. The
 // index is built once per `relationships` object and kept for as long as
 // that object is: every edit makes a new one (that's what undo relies on),
 // so an index can't go stale. The one rule that follows: never change a

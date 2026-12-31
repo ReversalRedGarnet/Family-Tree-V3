@@ -5,8 +5,8 @@
 
 // Export resolution: 2 output pixels per board pixel, unless that would make
 // a canvas bigger than the browser can draw. Browsers silently produce an
-// empty image past their limit (a 0-byte PNG used to be "saved"
-// successfully), so the limits are respected up front. The first set is what
+// empty image past their limit (a 0-byte PNG that looks like a successful
+// save), so the limits are respected up front. The first set is what
 // desktop Chrome/Firefox/Safari handle; the second is iOS Safari's much
 // smaller budget, tried if the first one fails.
 export const PREFERRED_PIXEL_RATIO = 2;
