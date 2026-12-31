@@ -9,16 +9,10 @@ import {
   PARENT_TYPES,
 } from '../utils/constants';
 import { nameById } from '../utils/names';
-import { FIELD as field, Label, RadioGroup, YearInput } from './FormFields';
+import { FIELD as field, Label, SiblingTypeField, YearInput } from './FormFields';
 
 // "Year ended" is greyed out while a couple is still together.
 const yearField = `${field} disabled:bg-paper disabled:text-mist`;
-
-// "Other" opens the list of the remaining sibling types.
-const SIBLING_CHOICES = [
-  { id: 'full', label: 'Fully biological' },
-  { id: 'other', label: 'Other' },
-];
 
 // One dialog for every kind of link. Nothing here is a prerequisite for
 // anything else — a sibling link doesn't need parents, a child doesn't need
@@ -135,15 +129,6 @@ export default function RelationshipModal({
     kind === 'partner' && partnerStatus === 'widowed' && alreadyGone.length === 0;
   const chosenDeceased = needsWhoDied ? deceasedId : alreadyGone[0] || null;
   const blocked = needsWhoDied && !deceasedId;
-
-  const siblingChoice = siblingType === 'full' ? 'full' : 'other';
-  const chooseSibling = (choice) => {
-    if (choice === 'full') setSiblingType('full');
-    // Already on Other: keep the kind picked in the list.
-    else if (siblingType === 'full') {
-      setSiblingType(suggestedSiblingType && suggestedSiblingType !== 'full' ? suggestedSiblingType : 'half');
-    }
-  };
 
   const submit = () => {
     if (kind === 'partner') {
@@ -331,43 +316,13 @@ export default function RelationshipModal({
 
         {kind === 'sibling' && (
           <div className="space-y-2">
-            <Label hint="They'll share a row. Parents can be added later, or not at all.">
-              <span id={`${fieldId}-sibling-type`}>Kind of siblings</span>
-            </Label>
-            <RadioGroup
-              className="flex gap-2"
-              aria-labelledby={`${fieldId}-sibling-type`}
-              options={SIBLING_CHOICES}
-              value={siblingChoice}
-              onChange={chooseSibling}
-            >
-              {(option, radioProps) => (
-                <button
-                  key={option.id}
-                  {...radioProps}
-                  className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${
-                    siblingChoice === option.id
-                      ? 'border-cyan bg-cyan-wash text-cyan-deep'
-                      : 'border-hairline bg-white text-ink hover:border-cyan-soft'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              )}
-            </RadioGroup>
-
-            {siblingType !== 'full' && (
-              <select
-                aria-label="Kind of siblings"
-                value={siblingType}
-                onChange={(e) => setSiblingType(e.target.value)}
-                className={field}
-              >
-                {SIBLING_TYPES.filter((t) => t.id !== 'full').map((t) => (
-                  <option key={t.id} value={t.id}>{t.label}</option>
-                ))}
-              </select>
-            )}
+            <SiblingTypeField
+              label="Kind of siblings"
+              hint="They'll share a row. Parents can be added later, or not at all."
+              value={siblingType}
+              onChange={setSiblingType}
+              suggested={suggestedSiblingType}
+            />
 
             {siblingSuggestion && (
               <p className="text-xs leading-snug text-mist">

@@ -140,7 +140,7 @@ src/
     Legend.jsx              The line key
     PersonModal.jsx         Add/edit a person; their links (Edit, Unlink); Delete
     RelationshipModal.jsx   Create or edit one link
-    FormFields.jsx          Field style, label, radio group and year input shared by the dialogs
+    FormFields.jsx          Field style, label, radio group, sibling type and year input shared by the dialogs
     ExportModal.jsx         Name, Look, PNG/PDF
     ContextMenu.jsx         The menus: right-click, long-press, or a click on empty board
     ConfirmDialog.jsx       Yes/no question
@@ -188,8 +188,14 @@ src/
     are never assumed.
   - **Add a sibling** links the newcomer to the same parents if any are on
     record, with the same kind of link to each (an adoptive parent stays
-    adoptive), otherwise as a plain sibling, and joins them to the person's
-    whole sibling group.
+    adoptive), and joins them to the person's whole sibling group. When the
+    parents don't settle what kind of siblings they are (none on record, or
+    only one birth parent), the form asks, starting from **Fully
+    biological**. A full sibling gets the same kind of link to the rest of
+    the group as the person has, so a step sibling stays one. Any other
+    answer applies to everyone whose own parents don't say otherwise. A step
+    sibling isn't linked to the person's parent, and an adopted one is linked
+    as an adopted child.
 
 Only first name, last name, gender and living status are asked for up front;
 everything else is optional. Names are capped at 80 characters. Saving
@@ -302,7 +308,7 @@ several.
 - **Tab** stays inside the top dialog.
 - **Enter** in any field of the person form saves it, except in Notes, where
   it starts a new line.
-- **Gender**, **Living status**, **Kind of siblings** and the export **Look**
+- **Gender**, **Living status**, the kind of siblings and the export **Look**
   work like radio buttons: one Tab stop each, and the arrow keys choose.
 - When a dialog closes, focus goes back to whatever opened it. After an
   **Unlink**, it moves to the next link in the list.

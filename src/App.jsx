@@ -26,7 +26,9 @@ import {
 import {
   activePartnersOf,
   planSiblingMerge,
-  inferSiblingType,
+  planNewSibling,
+  newSiblingType,
+  parentsOf,
   findUnlinkedPartnerChildren,
   partnerChildLinksToWrite,
 } from './utils/generations';
@@ -406,9 +408,17 @@ export default function App() {
     });
   }, [selectedIds, tree, pushToast, requestDeletePerson, nameOf, askConfirm, deleteImpactText]);
 
+  // Adding a sibling asks what kind only when the parents don't say.
+  const siblingOf = useMemo(() => {
+    const id = personModal.pending?.siblingId;
+    if (!id || newSiblingType(id, relationships)) return null;
+    const [parentId] = parentsOf(id, relationships);
+    return { name: nameOf(id), parentName: parentId ? nameOf(parentId) : null };
+  }, [personModal.pending, relationships, nameOf]);
+
   // The actual write, once any duplicate question has been settled.
   const commitPersonSave = useCallback(
-    (formData) => {
+    (formData, siblingType) => {
       if (personModal.mode === 'edit') {
         tree.updatePerson(personModal.editingId, formData);
         setPersonModal(CLOSED_PERSON);
@@ -436,61 +446,7 @@ export default function App() {
         // Directly above the child.
         opts = { anchorIds: [pending.childId] };
       } else if (pending.kind === 'sibling' && pending.siblingId) {
-        const parentLinks = Object.values(relationships).filter(
-          (rel) => rel.kind === 'parent' && rel.b === pending.siblingId
-        );
-        buildLinks = (id) => {
-          // The anchor's own link to the newcomer: parent links to their
-          // shared parents when the anchor has any on record (the stronger,
-          // more informative fact), otherwise a plain sibling link. Each
-          // parent link keeps its own kind: with no type it would read as a
-          // birth parent, which an adoptive or step parent is not.
-          const initial = parentLinks.length
-            ? parentLinks.map((rel) => ({
-                kind: 'parent',
-                a: rel.a,
-                b: id,
-                details: rel.type ? { type: rel.type } : {},
-              }))
-            : [{ kind: 'sibling', a: pending.siblingId, b: id }];
-
-          // Same transitive guarantee "Link two people" already gets from
-          // planSiblingMerge: the newcomer joins the anchor's WHOLE sibling
-          // group, not just the anchor. Without this, a newcomer linked to
-          // one sibling silently missed any other member of that group who
-          // doesn't happen to share the exact same parents (e.g. a half
-          // sibling) -- they'd end up with no relationship to the newcomer
-          // at all. `relationships` here is the board as it stood before
-          // this person existed: the newcomer has no other sibling links
-          // yet, however `initial` above ends up
-          // representing the anchor pair.
-          //
-          // The newcomer's own parent links do count, though: each sibling
-          // type is worked out from the parents both people have, and
-          // without these the newcomer has none, so every pair would come
-          // out "full", even in an adoptive family.
-          const known = { ...relationships };
-          if (parentLinks.length) {
-            initial.forEach(({ details, ...rel }, i) => {
-              known[`new-${i}`] = { ...rel, ...details };
-            });
-          }
-          const anchorType = inferSiblingType(pending.siblingId, id, known)?.type || 'full';
-          const { pairs, blocked } = planSiblingMerge(pending.siblingId, id, anchorType, known);
-          // A brand-new person can't already contradict anyone, so this
-          // never actually trips -- but planSiblingMerge now checks its own
-          // explicit pair regardless of who's calling it, so honour that
-          // here too rather than assuming it can't happen.
-          if (blocked) return initial;
-          // The anchor<->newcomer pair is already covered by `initial`
-          // above (as a direct sibling link, or implicitly through shared
-          // parentage) -- only the OTHER pairs planSiblingMerge implies are
-          // new here.
-          const implied = pairs.filter(
-            (p) => !((p.a === pending.siblingId || p.b === pending.siblingId) && (p.a === id || p.b === id))
-          );
-          return [...initial, ...implied];
-        };
+        buildLinks = (id) => planNewSibling(pending.siblingId, id, siblingType, relationships);
         // Beside them. A spouse already sitting to the right sends the
         // sibling left, and vice versa, without either side being preferred.
         opts = { anchorIds: [pending.siblingId] };
@@ -506,7 +462,7 @@ export default function App() {
   // Catches the accidental second copy before it lands. The form stays open
   // behind the question, so backing out leaves the details there to edit.
   const handlePersonSave = useCallback(
-    (formData) => {
+    (formData, siblingType) => {
       const editing = personModal.mode === 'edit';
       const duplicate = findDuplicatePerson(formData, people, editing ? personModal.editingId : null);
 
@@ -517,13 +473,13 @@ export default function App() {
           message: `${who} is already on the board with the same name, gender and year of birth.\n\nIf these really are two different people, carry on — it's worth giving one of them a distinguishing detail so they're easy to tell apart later.`,
           confirmLabel: editing ? 'Save anyway' : 'Add anyway',
           onConfirm: () => {
-            commitPersonSave(formData);
+            commitPersonSave(formData, siblingType);
           },
         });
         return;
       }
 
-      commitPersonSave(formData);
+      commitPersonSave(formData, siblingType);
     },
     [personModal, people, commitPersonSave, askConfirm]
   );
@@ -1113,6 +1069,7 @@ export default function App() {
         initialPerson={personModal.editingId ? people[personModal.editingId] : null}
         people={people}
         relationships={relationships}
+        siblingOf={siblingOf}
         onSave={handlePersonSave}
         onCancel={() => setPersonModal(CLOSED_PERSON)}
         confirmDiscard={confirmDiscard}
