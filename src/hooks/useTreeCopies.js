@@ -148,7 +148,7 @@ export function useTreeCopies({ graphRef, replaceGraph, pushToast, askConfirm, s
         refreshBackups(); // deleted in another tab
         return;
       }
-      downloadRawSave(raw, backup.replaced ? copyFileName('family-tree-replaced') : undefined);
+      downloadRawSave(raw, backup.fileName);
     },
     [refreshBackups]
   );
@@ -173,6 +173,7 @@ export function useTreeCopies({ graphRef, replaceGraph, pushToast, askConfirm, s
 
   return {
     backups,
+    refreshBackups,
     pending,
     saveCopy,
     openFile,

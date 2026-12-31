@@ -34,6 +34,10 @@ const WHITE = '#FFFFFF';
 const board = EXPORT_THEMES[0];
 
 describe('contrast (M4)', () => {
+  it('the "Synced to Drive" dot clears 3:1 on the panel it sits on', () => {
+    expect(contrast(c.sage, c.paper)).toBeGreaterThanOrEqual(3);
+  });
+
   it('body and secondary text clear 4.5:1 on every surface they sit on', () => {
     for (const surface of [WHITE, c.paper, c.cyan.wash]) {
       expect(contrast(c.ink, surface)).toBeGreaterThanOrEqual(4.5);
