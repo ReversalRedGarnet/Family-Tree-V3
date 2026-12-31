@@ -165,6 +165,7 @@ export default function Sidebar({
   canRedo,
   onTidyRows,
   onRequestReset,
+  notSaved = false,
   drive,
 }) {
   // A tap has no shift key to hold, so a plain click event alone can't
@@ -227,8 +228,10 @@ export default function Sidebar({
       <header className="flex items-start justify-between gap-2 px-4 pb-3 pt-4">
         <div>
           <h1 className="font-display text-xl leading-tight text-ink">Family Tree</h1>
-          <p className="mt-0.5 text-xs text-mist">
-            {drive?.configured && drive.status === 'signed-in'
+          <p className={`mt-0.5 text-xs ${notSaved ? 'font-medium text-rose' : 'text-mist'}`}>
+            {notSaved
+              ? 'Your latest changes are not being saved in this browser.'
+              : drive?.configured && drive.status === 'signed-in'
               ? 'Synced to your Google Drive, and cached in this browser too.'
               : 'Saved automatically in this browser. Export a copy before switching devices.'}
           </p>

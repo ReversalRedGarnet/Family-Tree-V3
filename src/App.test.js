@@ -265,3 +265,87 @@ describe('Add a sibling', () => {
     ]);
   });
 });
+
+describe('when the browser refuses to save', () => {
+  let full;
+  const names = () => Object.values(JSON.parse(window.localStorage.getItem(KEY)).people).map((p) => p.firstName);
+  const notice = () => screen.queryByText(/^Not saved/, { selector: 'strong' });
+
+  beforeEach(() => {
+    full = false;
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(...args) {
+      if (full) throw new DOMException('full', 'QuotaExceededError');
+      return real.apply(this, args);
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  function addPerson(firstName) {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' })[0]);
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: firstName } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' }).pop());
+  }
+
+  it('says "Not saved" for as long as it is true, and the panel stops claiming otherwise', () => {
+    vi.useFakeTimers();
+    render(h(App));
+    expect(notice()).toBe(null);
+    expect(screen.getByText(/Saved automatically/)).toBeTruthy();
+
+    full = true;
+    addPerson('Dee');
+    act(() => void vi.advanceTimersByTime(60000));
+    expect(notice()).toBeTruthy();
+    expect(screen.queryByText(/Saved automatically/)).toBe(null);
+  });
+
+  it('still says so with the panel collapsed', () => {
+    render(h(App));
+    full = true;
+    addPerson('Dee');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse the panel' }));
+    expect(notice()).toBeTruthy();
+  });
+
+  it('goes away once a later change saves', () => {
+    render(h(App));
+    full = true;
+    addPerson('Dee');
+    full = false;
+    addPerson('Eve');
+    expect(notice()).toBe(null);
+    expect(names()).toEqual(['Ann', 'Bea', 'Dee', 'Eve']);
+  });
+
+  it('Try again saves without needing another change, and stays if it fails again', () => {
+    render(h(App));
+    full = true;
+    addPerson('Dee');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(notice()).toBeTruthy();
+
+    full = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(notice()).toBe(null);
+    expect(names()).toEqual(['Ann', 'Bea', 'Dee']);
+  });
+
+  it('says so too while autosave is paused to protect an unreadable save', () => {
+    window.localStorage.setItem(KEY, '{"version":1,"people":');
+    full = true; // no room for the backup copy, so autosave pauses
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }));
+    render(h(App));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(notice()).toBeTruthy();
+
+    // The way out is still there after the message is dismissed.
+    full = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Download the old copy' }));
+    expect(notice()).toBe(null);
+    vi.unstubAllGlobals();
+  });
+});

@@ -142,6 +142,7 @@ src/
     ConfirmDialog.jsx       Yes/no question
     Modal.jsx               Shared dialog shell; only the top dialog takes keys
     Tooltip.jsx             Hover/focus tooltip and the (i) hint button
+    SaveNotice.jsx          The "Not saved" notice, while autosave is failing or paused
     ToastStack.jsx          Notifications, in screen-reader live regions
     ErrorBoundary.jsx       Recovery screen if rendering crashes
   utils/
@@ -481,8 +482,10 @@ copy that outlives this browser.
 - **A save is readable but has broken records** (a person who isn't an
   object, a link to someone missing). Those are skipped, and a message says
   so. The rest loads.
-- **Storage is unavailable or full.** One message per session says the tree
-  can't autosave; nothing else is interrupted.
+- **Storage is unavailable or full.** A **Not saved** notice stays on the board
+  until a save succeeds, with **Try again**; every further change tries again
+  too. Nothing else is interrupted. The same notice shows while autosave is
+  paused.
 - **Something on the board crashes.** A recovery screen replaces the blank
   page, with **Reload the page**. In case the saved tree itself is the cause,
   it also offers **Download a backup of my data** and **Start with an empty

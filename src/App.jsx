@@ -7,6 +7,7 @@ import ExportModal from './components/ExportModal';
 import ContextMenu from './components/ContextMenu';
 import ConfirmDialog from './components/ConfirmDialog';
 import { openModalCount } from './components/Modal';
+import SaveNotice from './components/SaveNotice';
 import ToastStack from './components/ToastStack';
 import Tooltip from './components/Tooltip';
 import { useFamilyTree } from './hooks/useFamilyTree';
@@ -138,7 +139,14 @@ export default function App() {
   // key, and if even that copy failed, autosave stays paused until the
   // person has downloaded it.
   const { loadIssue } = tree;
-  const [saveBlocked, setSaveBlocked] = useState(() => Boolean(loadIssue && !loadIssue.backupKey));
+  // Why autosave is paused: 'old-copy' (that download hasn't happened yet),
+  // 'other-tab' (see takeOtherTabsSave), or null when it isn't.
+  const [saveBlocked, setSaveBlocked] = useState(() => (loadIssue && !loadIssue.backupKey ? 'old-copy' : null));
+  const [saveFailed, setSaveFailed] = useState(false);
+  const downloadOldCopy = useCallback(() => {
+    downloadRawSave(loadIssue.raw);
+    setSaveBlocked((why) => (why === 'old-copy' ? null : why));
+  }, [loadIssue]);
   useEffect(() => {
     if (!loadIssue) return;
     const what =
@@ -150,10 +158,7 @@ export default function App() {
       : " Autosave is paused until you download your saved copy, so it isn't overwritten.";
     pushToast(`${what}${next}`, 'warning', 0, {
       label: 'Download it',
-      onClick: () => {
-        downloadRawSave(loadIssue.raw);
-        setSaveBlocked(false);
-      },
+      onClick: downloadOldCopy,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -161,14 +166,13 @@ export default function App() {
   // Persisted to this browser only — no account, no sync elsewhere. Runs on
   // every structural change (add, delete, link, drag-end, etc.), not on
   // every keystroke, since those only touch the open form's local state
-  // until Save is pressed. Warns once per session rather than on every
-  // failed write, so a full/disabled storage doesn't spam toasts.
+  // until Save is pressed. While saving fails, SaveNotice stays on screen
+  // until one succeeds.
   //
   // Every tab of this app shares the one save, so nothing is written without
   // first checking that the save is still the one this tab last read or
   // wrote. If another tab has saved since, this tab takes that version when
   // it has nothing unsaved of its own, and asks when it does.
-  const warnedAboutSaveRef = useRef(false);
   const initialGraphRef = useRef({ people, relationships });
   const graphRef = useRef(null);
   graphRef.current = { people, relationships };
@@ -176,6 +180,7 @@ export default function App() {
   const savedGraphRef = useRef(initialGraphRef.current); // the board that text stands for
   const askingAboutTabRef = useRef(false);
   const [saveRequest, setSaveRequest] = useState(0); // bumped to save an unchanged board
+  const retrySave = useCallback(() => setSaveRequest((n) => n + 1), []);
   const { replaceGraph } = tree;
 
   const takeOtherTabsSave = useCallback(() => {
@@ -185,7 +190,7 @@ export default function App() {
     if (loaded.status !== 'ok') {
       // Written by a newer version of the app, most likely. Saving from here
       // would destroy it.
-      setSaveBlocked(true);
+      setSaveBlocked('other-tab');
       pushToast(
         "Another tab saved this tree in a form this one can't read. Saving is paused in this tab — reload it to catch up.",
         'warning',
@@ -196,7 +201,8 @@ export default function App() {
     savedGraphRef.current = { people: loaded.people, relationships: loaded.relationships };
     // One undo step, so Undo can always bring back what was here.
     replaceGraph(loaded);
-    setSaveBlocked(false);
+    setSaveBlocked(null);
+    setSaveFailed(false);
   }, [replaceGraph, pushToast]);
 
   // Returns true if another tab has saved since, in which case it has been
@@ -230,8 +236,8 @@ export default function App() {
           replaceGraph(mine);
         }
         knownRawRef.current = readRawSave();
-        setSaveBlocked(false);
-        setSaveRequest((n) => n + 1);
+        setSaveBlocked(null);
+        retrySave();
       },
       onCancel: () => {
         askingAboutTabRef.current = false;
@@ -239,7 +245,7 @@ export default function App() {
       },
     });
     return true;
-  }, [askConfirm, replaceGraph, takeOtherTabsSave]);
+  }, [askConfirm, replaceGraph, retrySave, takeOtherTabsSave]);
 
   // `storage` fires in every tab except the one that saved. A tab the browser
   // had put to sleep can miss it, so becoming visible checks as well.
@@ -281,15 +287,9 @@ export default function App() {
       knownRawRef.current = readRawSave();
       savedGraphRef.current = { people, relationships };
     }
-    if (!ok && !warnedAboutSaveRef.current && (Object.keys(people).length || Object.keys(relationships).length)) {
-      warnedAboutSaveRef.current = true;
-      pushToast(
-        "This browser won't let the tree autosave — export before closing the tab to be safe.",
-        'warning',
-        6000
-      );
-    }
-  }, [people, relationships, pushToast, loadIssue, saveBlocked, saveRequest, checkOtherTabs]);
+    // An empty board has nothing to lose.
+    setSaveFailed(!ok && Object.keys(people).length > 0);
+  }, [people, relationships, loadIssue, saveBlocked, saveRequest, checkOtherTabs]);
 
   const closeMenu = useCallback(() => setContextMenu(CLOSED_MENU), []);
   const nameOf = useCallback((id) => nameById(people, id), [people]);
@@ -963,6 +963,7 @@ export default function App() {
         pushToast('Everyone re-flowed into generation rows.', 'success', 2500);
       }}
       onRequestReset={requestReset}
+      notSaved={saveFailed || Boolean(saveBlocked)}
       drive={drive}
     />
   );
@@ -1023,6 +1024,8 @@ export default function App() {
           onConflictClick={handleConflictClick}
           exportTheme={activeExportTheme}
         />
+
+        <SaveNotice failed={saveFailed} blocked={saveBlocked} onRetry={retrySave} onDownloadOldCopy={downloadOldCopy} />
       </main>
 
       <PersonModal
