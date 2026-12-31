@@ -299,6 +299,8 @@ several.
   asks first if you've changed anything in it. **Cancel** closes it straight
   away.
 - **Tab** stays inside the top dialog.
+- **Enter** in any field of the person form saves it, except in Notes, where
+  it starts a new line.
 - **Gender**, **Living status** and the export **Look** work like radio buttons:
   one Tab stop each, and the arrow keys choose.
 - When a dialog closes, focus goes back to whatever opened it. After an

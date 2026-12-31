@@ -177,12 +177,17 @@ export default function PersonModal({
     else onCancel();
   };
 
+  // The year of death is hidden while they're marked alive. Saving drops it,
+  // rather than keeping a value nobody can see and then warning about it.
+  const save = () => onSave(deceased ? form : { ...form, deathYear: '' });
+
   return (
     <Modal
       open={open}
       title={mode === 'edit' ? 'Edit person' : 'Add a person'}
       subtitle="Only name, gender and living status are needed — everything else is optional."
       onClose={close}
+      onSubmit={save}
       size="md"
     >
       <Zone eyebrow="Mandatory" first>
@@ -392,6 +397,7 @@ export default function PersonModal({
       <div className="mt-6 flex gap-2">
         {mode === 'edit' && onRequestDelete && (
           <button
+            type="button"
             onClick={onRequestDelete}
             className="rounded-xl border border-hairline px-4 py-2.5 font-medium text-rose transition-colors hover:bg-rose/10"
           >
@@ -399,16 +405,14 @@ export default function PersonModal({
           </button>
         )}
         <button
+          type="button"
           onClick={onCancel}
           className="flex-1 rounded-xl border border-hairline bg-white px-4 py-2.5 font-medium text-ink transition-colors hover:bg-cyan-wash"
         >
           Cancel
         </button>
         <button
-          // The year of death is hidden while they're marked alive. Saving
-          // drops it, rather than keeping a value nobody can see and then
-          // warning about it.
-          onClick={() => onSave(deceased ? form : { ...form, deathYear: '' })}
+          type="submit"
           className="flex-1 rounded-xl bg-cyan-deep px-4 py-2.5 font-medium text-white transition-colors hover:bg-ink"
         >
           {mode === 'edit' ? 'Save changes' : 'Add person'}
