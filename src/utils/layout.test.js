@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { findNearestFreeX, slotX, nearestSlotIndex, placeCard, idealX, autoLayout, reflowAll, settleDroppedX, rowY } from './layout';
 import { ORIGIN_X, SLOT_STEP, CARD_WIDTH, DROP_CLEARANCE } from './constants';
+import { planSiblingMerge } from './generations';
+import { validateRelationship } from './validation';
 
 describe('slotX / nearestSlotIndex', () => {
   it('round-trips a slot index through slotX and back', () => {
@@ -372,5 +374,73 @@ describe('settleDroppedX', () => {
   it('ignores cards in other rows', () => {
     const people = { a: at('a', 0), d: at('d', 360) };
     expect(settleDroppedX(people, generation, 'a', 360)).toBe(360);
+  });
+});
+
+describe('Tidy never hides one card under another', () => {
+  // Every pair of cards in one row that overlap, as "id/id".
+  const overlaps = (people) => {
+    const cards = Object.values(people);
+    return cards.flatMap((a, i) =>
+      cards
+        .slice(i + 1)
+        .filter((b) => a.position.y === b.position.y && Math.abs(a.position.x - b.position.x) < CARD_WIDTH)
+        .map((b) => `${a.id}/${b.id}`)
+    );
+  };
+
+  it('three siblings, one with a recorded parent and another with a partner, below a wider top row', () => {
+    const people = {};
+    ['sib3', 'wife', 'top1', 'mum', 'top2', 'sib1', 'top3', 'sib2', 'top4'].forEach((id, i) => {
+      people[id] = { id, position: { x: ORIGIN_X + i * SLOT_STEP, y: 0 } };
+    });
+    const relationships = {
+      r1: { kind: 'sibling', a: 'sib1', b: 'sib2' },
+      r2: { kind: 'sibling', a: 'sib1', b: 'sib3' },
+      r3: { kind: 'parent', a: 'mum', b: 'sib1' },
+      r4: { kind: 'partner', a: 'wife', b: 'sib2' },
+    };
+    const tidied = reflowAll({ people, relationships }).people;
+    expect(overlaps(tidied)).toEqual([]);
+    // The couple still sit side by side.
+    expect(Math.abs(tidied.wife.position.x - tidied.sib2.position.x)).toBe(SLOT_STEP);
+  });
+
+  it('holds for thousands of random trees', () => {
+    // A fixed seed, so a failure is the same tree every time.
+    let seed = 11;
+    const random = (n) => {
+      seed = (seed * 16807) % 2147483647;
+      return Math.floor((seed / 2147483647) * n);
+    };
+    const failures = [];
+    for (let tree = 0; tree < 4000; tree += 1) {
+      const people = {};
+      const size = 3 + random(12);
+      for (let i = 0; i < size; i += 1) {
+        people[`p${i}`] = { id: `p${i}`, position: { x: ORIGIN_X + SLOT_STEP * random(size), y: 0 } };
+      }
+      // Only links the app itself would accept, made the way it makes them.
+      const relationships = {};
+      for (let i = 0; i < size * 2; i += 1) {
+        const a = `p${random(size)}`;
+        const b = `p${random(size)}`;
+        const kind = ['parent', 'partner', 'sibling'][random(3)];
+        const parents = Object.values(relationships).filter((r) => r.kind === 'parent' && r.b === b).length;
+        if (kind === 'parent' && parents >= 2) continue;
+        if (!validateRelationship(kind, a, b, people, relationships, {}).ok) continue;
+        const links = kind === 'sibling' ? planSiblingMerge(a, b, 'full', relationships).pairs : [{ kind, a, b }];
+        links.forEach((link) => {
+          const id = `r${Object.keys(relationships).length}`;
+          relationships[id] = { id, kind: link.kind, a: link.a, b: link.b };
+        });
+      }
+      const found = overlaps(reflowAll({ people, relationships }).people);
+      if (found.length) {
+        const links = Object.values(relationships).map((r) => `${r.kind} ${r.a} ${r.b}`);
+        failures.push(`tree ${tree}: ${found.join(', ')} [${links.join('; ')}]`);
+      }
+    }
+    expect(failures).toEqual([]);
   });
 });
