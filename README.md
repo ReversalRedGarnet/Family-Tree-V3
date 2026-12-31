@@ -80,7 +80,9 @@ and recovery, connectors, dates, export scaling, zoom and wheel handling,
 colour contrast) and of the hooks (`useFamilyTree`, `useDriveSync`,
 `useConfirmQueue`). Others render components, or the whole app with a
 stand-in for the board, in jsdom to check dialogs, focus, labels, saving,
-several open tabs, opening copies and the error screen.
+several open tabs, opening copies and the error screen. Drive sync is tested
+against a fake Google (`src/testing/fakeGoogle.js`); no test contacts the real
+one.
 
 ## Hosting it on GitHub Pages
 
@@ -169,6 +171,8 @@ src/
     exportTree.js           PNG/PDF export
     driveConfig.js          Your Google OAuth client ID (the one file to edit for Drive)
     driveSync.js            Drive REST calls and the sign-in reconciliation decision
+  testing/
+    fakeGoogle.js           Stand-in for Google sign-in and Drive, for tests only
   **/*.test.js              Vitest tests
 ```
 
@@ -603,6 +607,7 @@ controls.
   this device:
   - Drive empty, this device has a tree: it's uploaded.
   - This device empty, Drive has a tree: it's downloaded.
+  - Both hold the same tree: nothing to do.
   - Drive hasn't changed since this device last synced: this device's tree
     is uploaded.
   - Otherwise (another device saved since, or this device has never synced
@@ -616,16 +621,22 @@ controls.
   broken records are skipped. **Keep this device** makes no such check: it
   overwrites whatever is on Drive.
 - **Ongoing saves.** After that, every change is uploaded about 2.5 seconds
-  after you stop editing. While you're signed in, the app also keeps
-  uploading the same tree every few seconds when nothing has changed. A
-  failed upload is retried a few times with
-  growing delays before an error is shown.
+  after you stop editing. Nothing is uploaded while nothing changes. A
+  failed upload is retried a few times with growing delays before an error is
+  shown, and a retry sends the tree as it is by then.
+- **Another device's save isn't overwritten.** Just before each upload the app
+  checks whether Drive has changed since this device last synced. If it holds
+  a different tree, you get the same question as at sign-in and nothing is
+  uploaded. If it holds a tree this device already had, the upload goes ahead.
 
 ### What it doesn't do
 
-- **No real-time collaboration.** The comparison happens once, at sign-in.
-  Two devices signed in at the same time overwrite each other's uploads,
-  even if one of them is idle; nothing is merged.
+- **No real-time collaboration.** Drive is checked at sign-in and before each
+  upload, not in between, so an idle device doesn't show another device's
+  changes. Nothing is merged: when both have changed, you choose one.
+- **It can't rule out two uploads in the same instant.** Google Drive can't
+  make an upload depend on the check before it, so if two devices save within
+  the same moment, the later one wins.
 - **It doesn't rely on this device's clock.** Whether Drive has changed
   since this device last synced is judged by Drive's own save times, so a
   device whose clock is wrong can't misjudge it.

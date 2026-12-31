@@ -4,9 +4,11 @@ import {
   decideSyncAction,
   findAppDataFile,
   downloadAppDataFile,
+  readDriveFile,
+  sameTree,
   uploadAppDataFile,
 } from '../utils/driveSync';
-import { SAVE_VERSION, hasStorage, sanitizeGraph } from '../utils/storage';
+import { hasStorage } from '../utils/storage';
 
 const FLAG_KEY = 'family-tree/drive-sync/v1';
 export const PUSH_DEBOUNCE_MS = 2500;
@@ -139,13 +141,15 @@ function requestToken(tokenClient, prompt) {
 
 // A Drive file goes through the same checks as this browser's own save
 // before it reaches state -- a bad file there would otherwise crash the
-// board on every device that signs in. Files written before `version`
-// existed are treated as version 1.
-function readDrivePayload(payload) {
-  if (payload?.version !== undefined && payload.version !== SAVE_VERSION) {
+// board on every device that signs in.
+function usableTree(file) {
+  if (file.status === 'unsupported-version') {
     throw new Error('The tree on Google Drive was saved by a different version of this app, so it was left untouched.');
   }
-  return sanitizeGraph(payload);
+  if (file.status !== 'ok') {
+    throw new Error("The tree on Google Drive couldn't be read, so it was left untouched.");
+  }
+  return file;
 }
 
 function emptyGraph(people, relationships) {
@@ -173,7 +177,13 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
 
   const tokenClientRef = useRef(null);
   const tokenRef = useRef(null);
-  const fileIdRef = useRef(readFlags().fileId);
+  // The tree as Drive last had it from this tab's point of view -- uploaded
+  // from here, or taken in from there -- with the file's id and Drive's own
+  // time for it. `graph` is null until a handshake has settled.
+  const syncedRef = useRef({ fileId: null, savedAt: null, graph: null });
+  // An upload that hasn't been confirmed. It may have reached Drive even
+  // though its answer never came back.
+  const unconfirmedRef = useRef(null);
   const pushTimerRef = useRef(null);
   // The routine autosync's own retry-with-backoff timer, deliberately kept
   // separate from pushTimerRef (the plain debounce): the effect that owns
@@ -183,7 +193,6 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
   // cleared on unmount or sign-out, never as a side effect of an edit
   // arriving mid-backoff.
   const pushRetryTimerRef = useRef(null);
-  const readyRef = useRef(false); // true once the initial handshake (or its conflict) has resolved
   // The tree as it is right now. A handshake spends a while waiting on the
   // network, and the person can keep editing meanwhile; every decision in
   // it reads this instead of the values it started with.
@@ -207,87 +216,110 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
     return client;
   }, []);
 
-  // Runs once a token is in hand, whether this is a brand-new sign-in or a
-  // silent reauth on page load: find out what Drive has, decide what that
+  // This device and Drive now hold the same tree, `graph`.
+  const markSynced = useCallback((fileId, savedAt, graph) => {
+    syncedRef.current = { fileId, savedAt, graph };
+    unconfirmedRef.current = null;
+    setLastSyncedAt(savedAt);
+    writeFlags({ signedIn: true, fileId, lastSyncedAt: savedAt });
+    setConflict(null);
+    setFailedResolution(null);
+  }, []);
+
+  const upload = useCallback(
+    async (token, fileId, graph) => {
+      unconfirmedRef.current = graph;
+      const saved = await uploadAppDataFile(token, fileId, {
+        people: graph.people,
+        relationships: graph.relationships,
+        savedAt: new Date().toISOString(),
+      });
+      // Drive's clock (uploads ask for modifiedTime); this device's clock
+      // only if Drive somehow leaves it out.
+      markSynced(saved.id, saved.modifiedTime || new Date().toISOString(), graph);
+    },
+    [markSynced]
+  );
+
+  // Looks at what Drive holds right now and decides what that means for this
+  // device's tree: decideSyncAction's answer, refined by what's actually in
+  // the file. A newer file is no reason to ask when it holds the same tree
+  // ('noop'), or one this device already had before its latest edits
+  // ('upload'). `known` is what this device remembers of its last sync.
+  const compareWithDrive = useCallback(async (token, known, { signingIn }) => {
+    const remote = await findAppDataFile(token);
+    const decide = () =>
+      decideSyncAction({
+        // Someone who cleared the board while signed in did it on purpose;
+        // only at sign-in does an empty board mean "nothing here yet".
+        localHasContent:
+          !signingIn || !emptyGraph(latestGraphRef.current.people, latestGraphRef.current.relationships),
+        driveHasContent: Boolean(remote),
+        driveSavedAt: remote?.modifiedTime || null,
+        // Another file entirely (another account's, say) says nothing about
+        // when this device last synced with this one.
+        lastSyncedAt: remote && remote.id === known.fileId ? known.savedAt : null,
+      });
+    if (!remote || (!signingIn && decide() === 'upload')) {
+      return { action: decide(), remote, mine: latestGraphRef.current };
+    }
+
+    const file = readDriveFile(await downloadAppDataFile(token, remote.id));
+    // Decided only now: the download took time, and anything added on this
+    // device meanwhile is something to lose.
+    const mine = latestGraphRef.current;
+    let action = decide();
+    if (file.status === 'ok' && !file.droppedCount) {
+      if (sameTree(file, mine)) action = 'noop';
+      else if (action === 'ask' && [syncedRef.current.graph, unconfirmedRef.current].some((g) => sameTree(file, g))) {
+        action = 'upload';
+      }
+    } else if (action === 'upload') {
+      action = 'ask';
+    }
+    return { action, remote, file, mine };
+  }, []);
+
+  const askAbout = useCallback((remote) => {
+    // Any earlier failed resolution is stale: this is a new decision to
+    // make, not a retry of the last one.
+    setFailedResolution(null);
+    setConflict({ driveSavedAt: remote.modifiedTime, fileId: remote.id });
+  }, []);
+
+  // Runs once a token is in hand: find out what Drive has, decide what that
   // means against what THIS device remembers, and either carry it out
   // quietly or hand the choice to the person. Returns the decided action so
-  // callers (signIn, the silent-reauth effect) can settle `status`
-  // accurately instead of guessing from `readyRef` alone — in particular,
-  // landing on 'ask' does NOT mean the handshake is unsettled the way an
-  // actual failure would; it means a decision is now genuinely pending, and
-  // callers need to be able to tell the two apart.
+  // callers can settle `status` accurately: landing on 'ask' means a
+  // decision is now pending, not that anything failed.
   const runHandshake = useCallback(
     async (token) => {
-      const remote = await findAppDataFile(token);
-      fileIdRef.current = remote?.id || null;
       const flags = readFlags();
-
-      const localHasContent = !emptyGraph(latestGraphRef.current.people, latestGraphRef.current.relationships);
-      const driveHasContent = Boolean(remote);
-
-      const action = decideSyncAction({
-        localHasContent,
-        driveHasContent,
-        driveSavedAt: remote?.modifiedTime || null,
-        lastSyncedAt: flags.lastSyncedAt,
-      });
+      const known = { fileId: flags.fileId, savedAt: flags.lastSyncedAt };
+      const { action, remote, file, mine } = await compareWithDrive(token, known, { signingIn: true });
 
       if (action === 'noop') {
-        readyRef.current = true;
-        return action;
-      }
-
-      if (action === 'download') {
-        const payload = readDrivePayload(await downloadAppDataFile(token, remote.id));
-        // The download took time too. If anything was added on this device
-        // meanwhile, there is now something to lose: ask instead of
-        // silently replacing it.
-        const latest = latestGraphRef.current;
-        if (!emptyGraph(latest.people, latest.relationships)) {
-          setFailedResolution(null);
-          setConflict({ driveSavedAt: remote.modifiedTime, fileId: remote.id });
-          return 'ask';
-        }
+        markSynced(remote?.id || null, remote?.modifiedTime || null, mine);
+      } else if (action === 'download') {
+        const tree = usableTree(file);
+        const graph = { people: tree.people, relationships: tree.relationships };
         // Silent: nothing on this device to lose, no choice the person
         // actually made, so this must not become an undo step -- see the
         // comment on replaceGraph in useFamilyTree.js.
-        replaceGraph(payload, { history: false });
-        const syncedAt = remote.modifiedTime;
-        setLastSyncedAt(syncedAt);
-        writeFlags({ signedIn: true, fileId: remote.id, lastSyncedAt: syncedAt });
-        readyRef.current = true;
-        pushToast?.("Loaded this tree from your Google Drive.", 'success', 4000);
-        return action;
+        replaceGraph(graph, { history: false });
+        markSynced(remote.id, remote.modifiedTime, graph);
+        pushToast?.('Loaded this tree from your Google Drive.', 'success', 4000);
+      } else if (action === 'upload') {
+        await upload(token, remote?.id || null, mine);
+      } else {
+        // Nothing is written on either side until the person answers -- a
+        // wrong guess here is exactly the kind of surprise the whole sync
+        // design exists to avoid.
+        askAbout(remote);
       }
-
-      if (action === 'upload') {
-        const saved = await uploadAppDataFile(token, fileIdRef.current, {
-          people: latestGraphRef.current.people,
-          relationships: latestGraphRef.current.relationships,
-          savedAt: new Date().toISOString(),
-        });
-        fileIdRef.current = saved.id;
-        // Drive's clock (uploads ask for modifiedTime); this device's clock
-        // only if Drive somehow leaves it out.
-        const syncedAt = saved.modifiedTime || new Date().toISOString();
-        setLastSyncedAt(syncedAt);
-        writeFlags({ signedIn: true, fileId: saved.id, lastSyncedAt: syncedAt });
-        readyRef.current = true;
-        return action;
-      }
-
-      // action === 'ask': hand it to the person. Nothing is written on
-      // either side until they answer — a wrong guess here is exactly the
-      // kind of surprise the whole sync design exists to avoid. Any earlier
-      // failed-resolution memory is stale the moment a FRESH conflict shows
-      // up (a new handshake means a new decision to make, not a retry of
-      // the last one).
-      setFailedResolution(null);
-      setConflict({ driveSavedAt: remote.modifiedTime, fileId: remote.id });
       return action;
     },
-    // The tree is read through latestGraphRef, never from a closure.
-    [replaceGraph, pushToast]
+    [compareWithDrive, markSynced, upload, askAbout, replaceGraph, pushToast]
   );
 
   const signIn = useCallback(async () => {
@@ -357,27 +389,15 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
       setStatus('syncing');
       try {
         if (choice === 'use-drive') {
-          const payload = readDrivePayload(await downloadAppDataFile(token, target.fileId));
-          replaceGraph(payload);
-          const syncedAt = target.driveSavedAt;
-          setLastSyncedAt(syncedAt);
-          writeFlags({ signedIn: true, fileId: target.fileId, lastSyncedAt: syncedAt });
+          const tree = usableTree(readDriveFile(await downloadAppDataFile(token, target.fileId)));
+          const graph = { people: tree.people, relationships: tree.relationships };
+          replaceGraph(graph);
+          markSynced(target.fileId, target.driveSavedAt, graph);
           pushToast?.('Loaded the version from Drive.', 'success', 4000);
         } else {
-          const saved = await uploadAppDataFile(token, target.fileId, {
-            people,
-            relationships,
-            savedAt: new Date().toISOString(),
-          });
-          fileIdRef.current = saved.id;
-          const syncedAt = saved.modifiedTime || new Date().toISOString();
-          setLastSyncedAt(syncedAt);
-          writeFlags({ signedIn: true, fileId: saved.id, lastSyncedAt: syncedAt });
+          await upload(token, target.fileId, latestGraphRef.current);
           pushToast?.('Kept this device\u2019s tree and updated Drive to match.', 'success', 4000);
         }
-        readyRef.current = true;
-        setConflict(null);
-        setFailedResolution(null);
         setStatus('signed-in');
       } catch (err) {
         setStatus('error');
@@ -395,7 +415,7 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
         setFailedResolution({ ...target, choice });
       }
     },
-    [people, relationships, replaceGraph, pushToast]
+    [upload, markSynced, replaceGraph, pushToast]
   );
 
   const resolveConflict = useCallback(
@@ -441,6 +461,13 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
       let token = tokenRef.current;
       if (!token) return; // signed out mid-flight -- nothing to push with
 
+      // Changed and changed back, or the same tree arriving from another tab.
+      if (!unconfirmedRef.current && sameTree(latestGraphRef.current, syncedRef.current.graph)) {
+        syncedRef.current.graph = latestGraphRef.current;
+        setStatus('signed-in');
+        return;
+      }
+
       if (attempt > 1) {
         try {
           const client = await ensureTokenClient();
@@ -454,15 +481,18 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
 
       setStatus('syncing');
       try {
-        const saved = await uploadAppDataFile(token, fileIdRef.current, {
-          people,
-          relationships,
-          savedAt: new Date().toISOString(),
-        });
-        fileIdRef.current = saved.id;
-        const syncedAt = saved.modifiedTime || new Date().toISOString();
-        setLastSyncedAt(syncedAt);
-        writeFlags({ signedIn: true, fileId: saved.id, lastSyncedAt: syncedAt });
+        // Another device may have saved since this one last looked, so look
+        // again before every upload. Drive has no way to make an upload
+        // conditional, so a save landing in the moment between the two
+        // requests can still be missed.
+        const { action, remote, mine } = await compareWithDrive(token, syncedRef.current, { signingIn: false });
+        if (action === 'ask') {
+          askAbout(remote);
+          setStatus('conflict');
+          return;
+        }
+        if (action === 'noop') markSynced(remote.id, remote.modifiedTime, mine);
+        else await upload(token, remote?.id || null, mine);
         setStatus('signed-in');
       } catch (err) {
         if (attempt >= PUSH_MAX_ATTEMPTS) {
@@ -493,7 +523,7 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
         }, pushRetryDelay(attempt));
       }
     },
-    [people, relationships, ensureTokenClient]
+    [ensureTokenClient, compareWithDrive, markSynced, upload, askAbout]
   );
 
   // Cancels a retry that's mid-backoff only on unmount or sign-out (see
@@ -509,9 +539,14 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
   // waiting on a person's answer, push whenever the tree changes —
   // debounced, since this is a network call on every structural edit
   // otherwise, not a synchronous local write like the localStorage copy.
+  //
+  // This also runs when an upload finishes (`status` changes back), which is
+  // how an edit made during that upload gets its turn. So it must check that
+  // there IS something new: without that, every upload set off the next one.
   useEffect(() => {
-    if (status !== 'signed-in' || !readyRef.current || conflict) return undefined;
-    if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+    if (status !== 'signed-in' || conflict) return undefined;
+    const synced = syncedRef.current.graph;
+    if (synced?.people === people && synced?.relationships === relationships) return undefined;
 
     pushTimerRef.current = setTimeout(() => {
       attemptPush(1);
@@ -527,8 +562,8 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
     }
     clearTimeout(pushRetryTimerRef.current);
     tokenRef.current = null;
-    readyRef.current = false;
-    fileIdRef.current = null;
+    syncedRef.current = { fileId: null, savedAt: null, graph: null };
+    unconfirmedRef.current = null;
     setConflict(null);
     setFailedResolution(null);
     setErrorMessage(null);

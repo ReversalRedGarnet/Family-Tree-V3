@@ -2,7 +2,7 @@
 // would be a lot of weight for three REST calls (list, get, upload) that
 // are simple enough to make by hand.
 import { DRIVE_FILE_NAME } from './driveConfig';
-import { SAVE_VERSION } from './storage';
+import { SAVE_VERSION, readSave, sanitizeGraph } from './storage';
 
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
@@ -38,6 +38,36 @@ export function decideSyncAction({ localHasContent, driveHasContent, driveSavedA
   return 'upload';
 }
 
+// Checks a Drive file's text the way this browser's own save is checked, with
+// the same result (see readSave). Files written before `version` existed count
+// as version 1.
+export function readDriveFile(raw) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = null;
+  }
+  const unversioned = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.version === undefined;
+  return readSave(unversioned ? JSON.stringify({ version: SAVE_VERSION, ...parsed }) : raw);
+}
+
+const inKeyOrder = (_key, value) =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
+
+function treeText({ people, relationships }) {
+  const clean = sanitizeGraph(JSON.parse(JSON.stringify({ people, relationships })));
+  return JSON.stringify({ people: clean.people, relationships: clean.relationships }, inKeyOrder);
+}
+
+// Whether two trees would look the same once saved and loaded again.
+export function sameTree(a, b) {
+  if (!a || !b) return false;
+  return (a.people === b.people && a.relationships === b.relationships) || treeText(a) === treeText(b);
+}
+
 // ---- Everything below here actually touches the network. ----
 
 async function driveFetch(url, token, options = {}) {
@@ -68,9 +98,10 @@ export async function findAppDataFile(token) {
   return data.files?.[0] || null;
 }
 
+// The file's text as it is; readDriveFile makes sense of it.
 export async function downloadAppDataFile(token, fileId) {
   const res = await driveFetch(`${FILES_URL}/${fileId}?alt=media`, token);
-  return res.json();
+  return res.text();
 }
 
 export function buildMultipartBody(metadata, contentJson, boundary) {

@@ -76,6 +76,7 @@ describe('useDriveSync conflict resolution failure path', () => {
     // the handshake lands on 'ask' -- see decideSyncAction's own tests in
     // driveSync.test.js for the pure decision this drives.
     findAppDataFile.mockResolvedValue({ id: REMOTE_FILE_ID, modifiedTime: DRIVE_SAVED_AT });
+    downloadAppDataFile.mockResolvedValue(JSON.stringify({ people: { d: { firstName: 'FromDrive' } }, relationships: {} }));
   });
 
   afterEach(() => {
@@ -207,6 +208,12 @@ describe('useDriveSync routine autosync retry/backoff', () => {
     vi.useFakeTimers();
   });
 
+  const mount = () =>
+    renderHook((props) => useDriveSync({ relationships: {}, replaceGraph: vi.fn(), pushToast: vi.fn(), ...props }), {
+      initialProps: { people: {} },
+    });
+  const edited = { people: { a: { id: 'a', firstName: 'A' } } };
+
   afterEach(() => {
     vi.useRealTimers();
     delete window.google;
@@ -218,13 +225,12 @@ describe('useDriveSync routine autosync retry/backoff', () => {
       .mockRejectedValueOnce(new Error('network blip 2'))
       .mockResolvedValueOnce({ id: 'file-1', modifiedTime: '2024-03-01T00:00:00.000Z' });
 
-    const { result, unmount } = renderHook(() =>
-      useDriveSync({ people: {}, relationships: {}, replaceGraph: vi.fn(), pushToast: vi.fn() })
-    );
+    const { result, rerender, unmount } = mount();
 
     await act(async () => {
       await result.current.signIn();
     });
+    rerender(edited);
     expect(result.current.status).toBe('signed-in');
 
     // The initial debounce -- attempt 1, which fails.
@@ -289,13 +295,12 @@ describe('useDriveSync routine autosync retry/backoff', () => {
       .mockRejectedValueOnce(new Error('token expired'))
       .mockResolvedValueOnce({ id: 'file-1', modifiedTime: '2024-03-01T00:00:00.000Z' });
 
-    const { result, unmount } = renderHook(() =>
-      useDriveSync({ people: {}, relationships: {}, replaceGraph: vi.fn(), pushToast: vi.fn() })
-    );
+    const { result, rerender, unmount } = mount();
 
     await act(async () => {
       await result.current.signIn();
     });
+    rerender(edited);
     expect(prompts).toEqual(['consent']);
 
     await act(async () => {
@@ -323,13 +328,12 @@ describe('useDriveSync routine autosync retry/backoff', () => {
   it('gives up after PUSH_MAX_ATTEMPTS and stops retrying, surfacing a real error', async () => {
     uploadAppDataFile.mockRejectedValue(new Error('still down'));
 
-    const { result, unmount } = renderHook(() =>
-      useDriveSync({ people: {}, relationships: {}, replaceGraph: vi.fn(), pushToast: vi.fn() })
-    );
+    const { result, rerender, unmount } = mount();
 
     await act(async () => {
       await result.current.signIn();
     });
+    rerender(edited);
 
     // Attempt 1 (the debounce) plus every automatic retry.
     await act(async () => {
@@ -378,10 +382,10 @@ describe('useDriveSync download path', () => {
   });
 
   it('sanitises the downloaded tree before handing it to replaceGraph', async () => {
-    downloadAppDataFile.mockResolvedValueOnce({
+    downloadAppDataFile.mockResolvedValueOnce(JSON.stringify({
       people: { a: null, b: { firstName: 'B' } },
       relationships: { r: { kind: 'parent', a: 'ghost', b: 'b' } },
-    });
+    }));
     const replaceGraph = vi.fn();
     const { result, unmount } = renderHook(() =>
       useDriveSync({ people: {}, relationships: {}, replaceGraph, pushToast: vi.fn() })
@@ -400,10 +404,10 @@ describe('useDriveSync download path', () => {
   });
 
   it('gives people downloaded without a position their own slots (F5)', async () => {
-    downloadAppDataFile.mockResolvedValueOnce({
+    downloadAppDataFile.mockResolvedValueOnce(JSON.stringify({
       people: { a: { firstName: 'A' }, b: { firstName: 'B' }, c: { firstName: 'C' } },
       relationships: {},
-    });
+    }));
     const replaceGraph = vi.fn();
     const { result, unmount } = renderHook(() =>
       useDriveSync({ people: {}, relationships: {}, replaceGraph, pushToast: vi.fn() })
@@ -420,7 +424,7 @@ describe('useDriveSync download path', () => {
   });
 
   it('refuses a tree saved by a different version instead of loading it half-understood', async () => {
-    downloadAppDataFile.mockResolvedValueOnce({ version: 999, people: { a: { firstName: 'A' } }, relationships: {} });
+    downloadAppDataFile.mockResolvedValueOnce(JSON.stringify({ version: 999, people: { a: { firstName: 'A' } }, relationships: {} }));
     const replaceGraph = vi.fn();
     const { result, unmount } = renderHook(() =>
       useDriveSync({ people: {}, relationships: {}, replaceGraph, pushToast: vi.fn() })
@@ -557,7 +561,7 @@ describe('sync uses the tree as it is now, and Drive\'s clock (L21, M11)', () =>
       pushToast: vi.fn(),
     });
     await act(async () => {
-      finishDownload({ people: { d: { firstName: 'FromDrive' } }, relationships: {} });
+      finishDownload(JSON.stringify({ people: { d: { firstName: 'FromDrive' } }, relationships: {} }));
       await signingIn;
     });
 
