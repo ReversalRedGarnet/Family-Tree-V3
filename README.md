@@ -120,6 +120,7 @@ font, and everything else works normally.
 
 ```
 index.html                 Vite HTML shell: loads src/index.jsx
+public/favicon.svg         The browser tab icon
 src/
   index.jsx                Entry point: mounts <App /> inside an ErrorBoundary
   index.css                Tailwind layers, the board's grid, focus ring, toast animation
