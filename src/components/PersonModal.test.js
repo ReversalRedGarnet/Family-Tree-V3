@@ -143,3 +143,34 @@ describe('editing a link from the person form (F1, F2)', () => {
     expect(screen.getByPlaceholderText('Amara').value).toBe('Zoe');
   });
 });
+
+describe('arrow keys move between radio choices (18)', () => {
+  const radio = (name) => screen.getByRole('radio', { name });
+  const press = (key, more = {}) => fireEvent.keyDown(document.activeElement, { key, ...more });
+  const chosen = (name) => radio(name).getAttribute('aria-checked') === 'true';
+
+  it('they choose as they move, wrapping round, and only the chosen one is a Tab stop', () => {
+    render(h(PersonModal, { open: true, mode: 'add', people: {}, onSave: () => {}, onCancel: () => {} }));
+    expect([radio('Alive').tabIndex, radio('Deceased').tabIndex]).toEqual([0, -1]);
+    radio('Alive').focus();
+
+    press('ArrowRight');
+    expect(document.activeElement).toBe(radio('Deceased'));
+    expect(chosen('Deceased')).toBe(true);
+    expect([radio('Alive').tabIndex, radio('Deceased').tabIndex]).toEqual([-1, 0]);
+
+    press('ArrowDown');
+    expect(document.activeElement).toBe(radio('Alive'));
+    press('ArrowUp');
+    expect(chosen('Deceased')).toBe(true);
+    press('ArrowLeft');
+    expect(chosen('Alive')).toBe(true);
+  });
+
+  it("leaves the browser's own shortcuts (Alt + Left) alone", () => {
+    render(h(PersonModal, { open: true, mode: 'add', people: {}, onSave: () => {}, onCancel: () => {} }));
+    radio('Alive').focus();
+    press('ArrowLeft', { altKey: true });
+    expect(chosen('Alive')).toBe(true);
+  });
+});

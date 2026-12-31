@@ -1,7 +1,7 @@
 import { InfoDot } from './Tooltip';
 
-// The pieces both dialogs (PersonModal, RelationshipModal) build their
-// forms from.
+// The pieces the dialogs (PersonModal, RelationshipModal, ExportModal) build
+// their forms from.
 
 export const FIELD =
   'w-full rounded-xl border border-hairline bg-white px-3 py-2.5 text-sm text-ink transition-colors focus:border-cyan focus:outline-none focus:ring-2 focus:ring-cyan/30';
@@ -20,6 +20,47 @@ export function Label({ children, hint, htmlFor }) {
         </span>
       )}
     </span>
+  );
+}
+
+const ARROW_STEP = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+// One choice out of a few, where each option is drawn as a button. Behaves
+// like native radio buttons: the group is a single Tab stop, and the arrow
+// keys move to the next option (wrapping round) and choose it.
+// `children(option, radioProps, index)` draws one option; its button must
+// take the radioProps.
+export function RadioGroup({ options, value, onChange, children, ...rest }) {
+  const tabStop = options.some((option) => option.id === value) ? value : options[0].id;
+
+  const onKeyDown = (e) => {
+    const step = ARROW_STEP[e.key];
+    if (!step || e.altKey || e.ctrlKey || e.metaKey) return;
+    const radios = Array.from(e.currentTarget.querySelectorAll('[role="radio"]'));
+    const at = radios.indexOf(e.target);
+    if (at === -1) return;
+    e.preventDefault();
+    const next = (at + step + radios.length) % radios.length;
+    radios[next].focus();
+    onChange(options[next].id);
+  };
+
+  return (
+    <div role="radiogroup" onKeyDown={onKeyDown} {...rest}>
+      {options.map((option, i) =>
+        children(
+          option,
+          {
+            type: 'button',
+            role: 'radio',
+            'aria-checked': value === option.id,
+            tabIndex: option.id === tabStop ? 0 : -1,
+            onClick: () => onChange(option.id),
+          },
+          i
+        )
+      )}
+    </div>
   );
 }
 

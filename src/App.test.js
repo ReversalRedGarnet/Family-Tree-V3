@@ -747,3 +747,83 @@ describe('exporting an empty board (16)', () => {
     expect(dialogTitles()).toEqual([]);
   });
 });
+
+describe('Unlink in the person form (18)', () => {
+  beforeEach(() => {
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        version: 1,
+        people: { a: P('a', 'Ann', 360), b: P('b', 'Bea', 562), c: P('c', 'Cy', 764), d: P('d', 'Dee', 966) },
+        relationships: {
+          r1: { id: 'r1', kind: 'other', a: 'a', b: 'b', label: 'Friend' },
+          r2: { id: 'r2', kind: 'other', a: 'a', b: 'c', label: 'Friend' },
+          r3: { id: 'r3', kind: 'other', a: 'a', b: 'd', label: 'Friend' },
+        },
+      })
+    );
+    render(h(App));
+    fireEvent.doubleClick(screen.getByRole('button', { name: /^Ann Lee/ }));
+  });
+
+  const unlink = (name) => {
+    const button = screen.getByRole('button', { name: `Unlink: Friend · ${name} Lee` });
+    button.focus();
+    fireEvent.click(button);
+  };
+
+  it('each button says which link it removes', () => {
+    expect(screen.getAllByRole('button', { name: /^Unlink/ }).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Unlink: Friend · Bea Lee',
+      'Unlink: Friend · Cy Lee',
+      'Unlink: Friend · Dee Lee',
+    ]);
+  });
+
+  it('focus stays in the list: the next link, then the one before, then the empty note', () => {
+    // The row, not its Unlink button: holding Enter would clear the whole list.
+    unlink('Bea');
+    expect(document.activeElement.tagName).toBe('LI');
+    expect(document.activeElement.textContent).toContain('Cy Lee');
+    unlink('Dee');
+    expect(document.activeElement.textContent).toContain('Cy Lee');
+    unlink('Cy');
+    expect(document.activeElement.textContent).toMatch(/Not linked to anyone yet/);
+  });
+});
+
+describe('Escape on a phone (18)', () => {
+  const panel = () => screen.queryByRole('button', { name: 'Tidy the layout' });
+  const openPanel = () => fireEvent.click(screen.getByRole('button', { name: 'Open the panel' }));
+
+  beforeEach(() => {
+    window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+    render(h(App));
+  });
+  afterEach(() => delete window.matchMedia);
+
+  it('closes the panel, keeps the selection, and puts focus on the button that opens it', () => {
+    openPanel();
+    fireEvent.click(screen.getByRole('button', { name: /^Ann Lee/ }));
+    escape();
+    expect(panel()).toBe(null);
+    expect(canvas.props.selectedIds).toEqual(['a']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open the panel' }));
+
+    escape();
+    expect(canvas.props.selectedIds).toEqual([]);
+  });
+
+  it('closes a menu or dialog over the panel first', () => {
+    openPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Ann Lee' }));
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBe(null);
+    expect(panel()).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
+    escape();
+    expect(dialogTitles()).toEqual([]);
+    expect(panel()).toBeTruthy();
+  });
+});

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import Modal from './Modal';
 import Tooltip from './Tooltip';
 import {
@@ -10,7 +10,7 @@ import {
   SIBLING_TYPES,
 } from '../utils/constants';
 import { formatName } from '../utils/names';
-import { FIELD, Label, YearInput } from './FormFields';
+import { FIELD, Label, RadioGroup, YearInput } from './FormFields';
 
 // This form's fields also tint their placeholder text.
 const field = `${FIELD} placeholder:text-mist`;
@@ -34,15 +34,12 @@ function Zone({ eyebrow, first, children }) {
 // get squeezed by flexbox.
 function ChoicePair({ options, value, onChange, name }) {
   return (
-    <div className="flex items-center gap-2" role="radiogroup" aria-label={name}>
-      {options.map((option, i) => (
+    <RadioGroup className="flex items-center gap-2" aria-label={name} options={options} value={value} onChange={onChange}>
+      {(option, radioProps, i) => (
         <div key={option.id} className="contents">
           {i > 0 && <span className="shrink-0 text-xs text-mist">or</span>}
           <button
-            type="button"
-            role="radio"
-            aria-checked={value === option.id}
-            onClick={() => onChange(option.id)}
+            {...radioProps}
             className={`flex-1 rounded-xl border px-3 py-2.5 text-sm transition-colors ${
               value === option.id
                 ? 'border-cyan bg-cyan-wash font-medium text-cyan-deep'
@@ -52,8 +49,8 @@ function ChoicePair({ options, value, onChange, name }) {
             {option.label}
           </button>
         </div>
-      ))}
-    </div>
+      )}
+    </RadioGroup>
   );
 }
 
@@ -155,6 +152,20 @@ export default function PersonModal({
           (rel) => rel.a === initialPerson.id || rel.b === initialPerson.id
         )
       : [];
+
+  // Unlinking removes the row that had focus. Focus goes to the row that took
+  // its place (the one before, if it was last; the note, if it was the only
+  // one) instead of dropping out of the form. The row and not its Unlink
+  // button, or holding Enter down would unlink everyone.
+  const linksRef = useRef(null);
+  const unlinkedRowRef = useRef(null);
+  useLayoutEffect(() => {
+    const row = unlinkedRowRef.current;
+    unlinkedRowRef.current = null;
+    if (row === null) return;
+    const rows = linksRef.current?.querySelectorAll('[data-link-row]') ?? [];
+    rows[Math.min(row, rows.length - 1)]?.focus();
+  }, [links.length]);
 
   const deceased = form.living === false;
 
@@ -323,50 +334,58 @@ export default function PersonModal({
 
       {mode === 'edit' && (
         <Zone eyebrow={`Links (${links.length})`}>
-          {links.length === 0 ? (
-            <p className="text-xs leading-relaxed text-mist">
-              Not linked to anyone yet. Drag their card onto someone else's to connect them.
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {links.map((rel) => {
-                const otherId = rel.a === initialPerson.id ? rel.b : rel.a;
-                const other = people[otherId];
-                const otherName = other ? formatName(other) : 'Someone';
-                const isParentOf = rel.kind === 'parent' && rel.a === initialPerson.id;
-                return (
-                  <li
-                    key={rel.id}
-                    className="flex items-center gap-2 rounded-xl bg-paper px-3 py-2 text-xs text-ink"
-                  >
-                    <span className="min-w-0 flex-1 truncate">
-                      {rel.kind === 'parent' && (
-                        <span className="text-mist">{isParentOf ? 'Parent of ' : 'Child of '}</span>
+          <div ref={linksRef}>
+            {links.length === 0 ? (
+              <p data-link-row tabIndex={-1} className="text-xs leading-relaxed text-mist">
+                Not linked to anyone yet. Drag their card onto someone else's to connect them.
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {links.map((rel, row) => {
+                  const otherId = rel.a === initialPerson.id ? rel.b : rel.a;
+                  const other = people[otherId];
+                  const otherName = other ? formatName(other) : 'Someone';
+                  const isParentOf = rel.kind === 'parent' && rel.a === initialPerson.id;
+                  return (
+                    <li
+                      key={rel.id}
+                      data-link-row
+                      tabIndex={-1}
+                      className="flex items-center gap-2 rounded-xl bg-paper px-3 py-2 text-xs text-ink"
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {rel.kind === 'parent' && (
+                          <span className="text-mist">{isParentOf ? 'Parent of ' : 'Child of '}</span>
+                        )}
+                        {labelFor(rel, otherName)}
+                      </span>
+                      {onEditRelationship && (
+                        <button
+                          type="button"
+                          onClick={() => onEditRelationship(rel.id)}
+                          aria-label={`Edit link: ${labelFor(rel, otherName)}`}
+                          className="shrink-0 rounded-lg px-2 py-1 text-mist transition-colors hover:bg-cyan-wash hover:text-ink"
+                        >
+                          Edit
+                        </button>
                       )}
-                      {labelFor(rel, otherName)}
-                    </span>
-                    {onEditRelationship && (
                       <button
                         type="button"
-                        onClick={() => onEditRelationship(rel.id)}
-                        aria-label={`Edit link: ${labelFor(rel, otherName)}`}
-                        className="shrink-0 rounded-lg px-2 py-1 text-mist transition-colors hover:bg-cyan-wash hover:text-ink"
+                        onClick={() => {
+                          unlinkedRowRef.current = row;
+                          onDeleteRelationship(rel.id);
+                        }}
+                        aria-label={`Unlink: ${labelFor(rel, otherName)}`}
+                        className="shrink-0 rounded-lg px-2 py-1 text-mist transition-colors hover:bg-rose/10 hover:text-rose"
                       >
-                        Edit
+                        Unlink
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onDeleteRelationship(rel.id)}
-                      className="shrink-0 rounded-lg px-2 py-1 text-mist transition-colors hover:bg-rose/10 hover:text-rose"
-                    >
-                      Unlink
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </Zone>
       )}
 

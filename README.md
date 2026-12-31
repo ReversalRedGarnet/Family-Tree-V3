@@ -139,7 +139,7 @@ src/
     Legend.jsx              The line key
     PersonModal.jsx         Add/edit a person; their links (Edit, Unlink); Delete
     RelationshipModal.jsx   Create or edit one link
-    FormFields.jsx          Field style, label and year input shared by both dialogs
+    FormFields.jsx          Field style, label, radio group and year input shared by the dialogs
     ExportModal.jsx         Name, Look, PNG/PDF
     ContextMenu.jsx         The menus: right-click, long-press, or a click on empty board
     ConfirmDialog.jsx       Yes/no question
@@ -292,12 +292,16 @@ several.
 - **Escape** closes only the dialog on top. With a question open over a form,
   the form and what you've typed in it stay. With a menu open, Escape closes
   just the menu; with **Select multiple** waiting for its drag, it cancels just
-  that; with nothing open, it clears the selection.
+  that; with the panel open on a phone, it closes the panel; with nothing open,
+  it clears the selection.
 - Closing a person or link form with **Escape**, the **×** or a click outside
   asks first if you've changed anything in it. **Cancel** closes it straight
   away.
 - **Tab** stays inside the top dialog.
-- When a dialog closes, focus goes back to whatever opened it.
+- **Gender**, **Living status** and the export **Look** work like radio buttons:
+  one Tab stop each, and the arrow keys choose.
+- When a dialog closes, focus goes back to whatever opened it. After an
+  **Unlink**, it moves to the next link in the list.
 - Fields that have an (i) hint are labelled for screen readers, with the hint
   read as their description.
 - Notifications are announced by screen readers; errors interrupt.

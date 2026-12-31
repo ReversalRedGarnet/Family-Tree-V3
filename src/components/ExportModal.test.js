@@ -34,3 +34,30 @@ describe('the exported file is named after the family, in any script (17)', () =
     expect(onExportPng.mock.calls[0][0].fileName).toBe(fileName);
   });
 });
+
+describe('the export dialog for screen readers and the keyboard (18)', () => {
+  const look = (name) => screen.getByRole('radio', { name });
+
+  it('the name field has a label', () => {
+    open();
+    expect(screen.getByLabelText(/^Name/)).toBe(screen.getByPlaceholderText('the Okafor family'));
+  });
+
+  it('says which Look is chosen', () => {
+    open();
+    expect(screen.getByRole('radiogroup', { name: 'Look' })).toBeTruthy();
+    expect(look(/^Board/).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(look(/^Parchment/));
+    expect(look(/^Parchment/).getAttribute('aria-checked')).toBe('true');
+    expect(look(/^Board/).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('arrow keys choose a Look, and it is the one exported', () => {
+    const onExportPng = open();
+    look(/^Board/).focus();
+    fireEvent.keyDown(look(/^Board/), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(look(/^Parchment/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save PNG' }));
+    expect(onExportPng.mock.calls[0][0].themeId).toBe('parchment');
+  });
+});
