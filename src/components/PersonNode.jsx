@@ -14,7 +14,7 @@ import {
   shapeForGender,
 } from '../utils/constants';
 import { formatLifespan } from '../utils/dates';
-import { cardName } from '../utils/names';
+import { formatName } from '../utils/names';
 
 const W = CARD_WIDTH;
 const H = CARD_HEIGHT;
@@ -84,7 +84,7 @@ function PersonNode({
   const goneTone = exportTheme?.card?.gone || GONE;
   const tone = gone ? goneTone : livingTone;
 
-  const name = cardName(person);
+  const name = formatName(person);
   const lifespan = formatLifespan(person);
 
   const stroke = highlighted ? '#0EA5B7' : selected ? '#0B6E7C' : gone ? GONE_STROKE : theme;

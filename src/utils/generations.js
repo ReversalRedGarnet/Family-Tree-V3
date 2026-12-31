@@ -407,3 +407,76 @@ export function planSiblingMerge(aId, bId, type, relationships) {
 
   return { pairs, impliedCount, skipped, blocked: null };
 }
+
+// ---- Adding a brand-new sibling ----
+
+const NEWCOMER = 'newcomer';
+
+// The parent links a new sibling shares with `siblingId`. Each keeps its own
+// kind: with no type it would read as a birth parent, which an adoptive or
+// step parent is not.
+function sharedParentLinks(siblingId, newId, relationships) {
+  return linksOf(siblingId, relationships)
+    .filter((rel) => rel.kind === 'parent' && rel.b === siblingId)
+    .map((rel) => ({ kind: 'parent', a: rel.a, b: newId, details: rel.type ? { type: rel.type } : {} }));
+}
+
+function withLinks(relationships, newId, links) {
+  const known = { ...relationships };
+  links.forEach(({ details, ...rel }, i) => {
+    known[`${newId}-${i}`] = { ...rel, ...details };
+  });
+  return known;
+}
+
+// What kind of sibling someone new would be to `siblingId`, given the same
+// parents. Null when the parents on the board don't settle it, and the
+// person adding them has to be asked.
+export function newSiblingType(siblingId, relationships) {
+  const parents = sharedParentLinks(siblingId, NEWCOMER, relationships);
+  return inferSiblingType(siblingId, NEWCOMER, withLinks(relationships, NEWCOMER, parents))?.type ?? null;
+}
+
+// Every link a new sibling of `siblingId` arrives with: the parents they
+// share, the link between the two, and one to each of the rest of the
+// sibling group. `chosenType` is the answer to the question, and only counts
+// when newSiblingType can't tell.
+export function planNewSibling(siblingId, newId, chosenType, relationships) {
+  const settled = newSiblingType(siblingId, relationships);
+  const type = settled ?? chosenType;
+
+  let parents = sharedParentLinks(siblingId, newId, relationships);
+  if (!settled && type === 'step') {
+    // Step siblings have no parent in common.
+    parents = [];
+  } else if (!settled && type === 'adopted') {
+    // Unsettled means the one recorded parent is a birth parent, so it's the
+    // newcomer who was adopted.
+    parents = parents.map((link) => ({ ...link, details: { type: 'adoptive' } }));
+  }
+
+  // Parents that settle the type already say how the two are related.
+  const initial = settled ? parents : [...parents, { kind: 'sibling', a: siblingId, b: newId, details: { type } }];
+
+  // The newcomer's own parents count when working out the rest of the group.
+  const known = withLinks(relationships, newId, parents);
+  const { pairs, blocked } = planSiblingMerge(siblingId, newId, type, known);
+  if (blocked) return initial;
+
+  // A full sibling is to everyone else what `siblingId` is to them.
+  const recordedType = (otherId) =>
+    linksOf(siblingId, relationships).find(
+      (rel) => rel.kind === 'sibling' && (rel.a === otherId || rel.b === otherId)
+    )?.type;
+  const others = pairs
+    .map((pair) => ({ pair, otherId: pair.a === newId ? pair.b : pair.a }))
+    .filter(({ otherId }) => otherId !== siblingId)
+    .map(({ pair, otherId }) => ({
+      ...pair,
+      details: {
+        type:
+          inferSiblingType(otherId, newId, known)?.type || (type === 'full' && recordedType(otherId)) || type,
+      },
+    }));
+  return [...initial, ...others];
+}

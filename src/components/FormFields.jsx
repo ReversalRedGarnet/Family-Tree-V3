@@ -1,3 +1,5 @@
+import { useId } from 'react';
+import { SIBLING_TYPES } from '../utils/constants';
 import { InfoDot } from './Tooltip';
 
 // The pieces the dialogs (PersonModal, RelationshipModal, ExportModal) build
@@ -59,6 +61,66 @@ export function RadioGroup({ options, value, onChange, children, ...rest }) {
           },
           i
         )
+      )}
+    </div>
+  );
+}
+
+// "Other" opens the list of the remaining sibling types.
+const SIBLING_CHOICES = [
+  { id: 'full', label: 'Fully biological' },
+  { id: 'other', label: 'Other' },
+];
+
+// What kind of siblings two people are. `suggested` is what choosing Other
+// starts on, when the board implies something other than full.
+export function SiblingTypeField({ label, hint, value, onChange, suggested }) {
+  const labelId = useId();
+  const choice = value === 'full' ? 'full' : 'other';
+  const choose = (next) => {
+    if (next === 'full') onChange('full');
+    // Already on Other: keep the kind picked in the list.
+    else if (value === 'full') onChange(suggested && suggested !== 'full' ? suggested : 'half');
+  };
+
+  return (
+    <div className="space-y-2">
+      <Label hint={hint}>
+        <span id={labelId}>{label}</span>
+      </Label>
+      <RadioGroup
+        className="flex gap-2"
+        aria-labelledby={labelId}
+        options={SIBLING_CHOICES}
+        value={choice}
+        onChange={choose}
+      >
+        {(option, radioProps) => (
+          <button
+            key={option.id}
+            {...radioProps}
+            className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${
+              choice === option.id
+                ? 'border-cyan bg-cyan-wash text-cyan-deep'
+                : 'border-hairline bg-white text-ink hover:border-cyan-soft'
+            }`}
+          >
+            {option.label}
+          </button>
+        )}
+      </RadioGroup>
+
+      {value !== 'full' && (
+        <select
+          aria-label="Kind of siblings"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={FIELD}
+        >
+          {SIBLING_TYPES.filter((t) => t.id !== 'full').map((t) => (
+            <option key={t.id} value={t.id}>{t.label}</option>
+          ))}
+        </select>
       )}
     </div>
   );

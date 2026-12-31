@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement as h } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import PersonModal from './PersonModal';
 import RelationshipModal from './RelationshipModal';
 
@@ -172,5 +172,53 @@ describe('arrow keys move between radio choices (18)', () => {
     radio('Alive').focus();
     press('ArrowLeft', { altKey: true });
     expect(chosen('Alive')).toBe(true);
+  });
+});
+
+// jsdom doesn't turn Enter in a field into a submit the way a browser does,
+// so these check what the browser needs for it: a form with one submit button.
+describe('Enter in a field saves the person form', () => {
+  const firstName = () => screen.getByPlaceholderText('Amara');
+
+  it('adding: submitting the form saves what was typed, once', () => {
+    const onSave = vi.fn();
+    render(h(PersonModal, { open: true, mode: 'add', people: {}, onSave, onCancel: () => {} }));
+    fireEvent.change(firstName(), { target: { value: 'Dot' } });
+    expect(firstName().form).not.toBe(null);
+
+    act(() => firstName().form.requestSubmit());
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ firstName: 'Dot' }));
+  });
+
+  it('editing: only Save changes submits, so Enter can never delete, unlink or cancel', () => {
+    render(
+      h(PersonModal, {
+        open: true,
+        mode: 'edit',
+        initialPerson: ann,
+        people: { a: ann, b: ben },
+        relationships: { r1: marriage },
+        onSave: () => {},
+        onCancel: () => {},
+        onRequestDelete: () => {},
+        onEditRelationship: () => {},
+        onDeleteRelationship: () => {},
+      })
+    );
+    const buttons = Array.from(firstName().form.querySelectorAll('button'));
+    expect(buttons.filter((b) => b.type === 'submit').map((b) => b.textContent)).toEqual(['Save changes']);
+    expect(buttons.map((b) => b.textContent)).toEqual(expect.arrayContaining(['Delete', 'Cancel', 'Unlink']));
+  });
+
+  it('holding Enter down does not save: the press that opened the form is still going', () => {
+    render(h(PersonModal, { open: true, mode: 'add', people: {}, onSave: () => {}, onCancel: () => {} }));
+    // fireEvent returns false when the key's own action was cancelled.
+    expect(fireEvent.keyDown(firstName(), { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(firstName(), { key: 'Enter' })).toBe(true);
+    // Notes still takes as many new lines as you like.
+    const notes = screen.getByPlaceholderText('Anything worth remembering about them.');
+    expect(fireEvent.keyDown(notes, { key: 'Enter', repeat: true })).toBe(true);
   });
 });

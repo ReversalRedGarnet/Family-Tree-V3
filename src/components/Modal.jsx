@@ -34,7 +34,11 @@ export function openModalCount() {
 // One shell for every dialog. On phones it's a bottom sheet that can't get
 // taller than the screen; on wider screens it's a centred card. Either way
 // the body scrolls, not the page, so nothing ends up unreachable.
-export default function Modal({ open, title, subtitle, onClose, size = 'md', children }) {
+//
+// With `onSubmit`, the body is a real form, so Enter in one of its fields
+// presses its submit button. Every other button inside must then say
+// type="button", or it would submit too.
+export default function Modal({ open, title, subtitle, onClose, onSubmit, size = 'md', children }) {
   const overlayRef = useRef(null);
   const dialogRef = useRef(null);
   const previousFocusRef = useRef(null);
@@ -122,6 +126,19 @@ export default function Modal({ open, title, subtitle, onClose, size = 'md', chi
 
   if (!open) return null;
 
+  const Body = onSubmit ? 'form' : 'div';
+  const formProps = onSubmit && {
+    onSubmit: (e) => {
+      e.preventDefault();
+      onSubmit();
+    },
+    // Enter held down keeps repeating. The press that opened this dialog
+    // must not go on to submit it.
+    onKeyDown: (e) => {
+      if (e.key === 'Enter' && e.repeat && e.target.tagName === 'INPUT') e.preventDefault();
+    },
+  };
+
   return (
     <div
       ref={overlayRef}
@@ -159,7 +176,9 @@ export default function Modal({ open, title, subtitle, onClose, size = 'md', chi
           </button>
         </header>
 
-        <div className="thin-scroll flex-1 overflow-y-auto px-5 pb-5">{children}</div>
+        <Body {...formProps} className="thin-scroll flex-1 overflow-y-auto px-5 pb-5">
+          {children}
+        </Body>
       </div>
     </div>
   );

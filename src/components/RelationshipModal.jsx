@@ -9,7 +9,7 @@ import {
   PARENT_TYPES,
 } from '../utils/constants';
 import { nameById } from '../utils/names';
-import { FIELD as field, Label, YearInput } from './FormFields';
+import { FIELD as field, Label, SiblingTypeField, YearInput } from './FormFields';
 
 // "Year ended" is greyed out while a couple is still together.
 const yearField = `${field} disabled:bg-paper disabled:text-mist`;
@@ -316,54 +316,13 @@ export default function RelationshipModal({
 
         {kind === 'sibling' && (
           <div className="space-y-2">
-            <Label hint="They'll share a row. Parents can be added later, or not at all.">
-              <span id={`${fieldId}-sibling-type`}>Kind of siblings</span>
-            </Label>
-            <div className="flex gap-2" role="group" aria-labelledby={`${fieldId}-sibling-type`}>
-              <button
-                type="button"
-                onClick={() => setSiblingType('full')}
-                className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${
-                  siblingType === 'full'
-                    ? 'border-cyan bg-cyan-wash text-cyan-deep'
-                    : 'border-hairline bg-white text-ink hover:border-cyan-soft'
-                }`}
-              >
-                Fully biological
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setSiblingType((prev) =>
-                    prev === 'full'
-                      ? suggestedSiblingType && suggestedSiblingType !== 'full'
-                        ? suggestedSiblingType
-                        : 'half'
-                      : prev
-                  )
-                }
-                className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${
-                  siblingType !== 'full'
-                    ? 'border-cyan bg-cyan-wash text-cyan-deep'
-                    : 'border-hairline bg-white text-ink hover:border-cyan-soft'
-                }`}
-              >
-                Other
-              </button>
-            </div>
-
-            {siblingType !== 'full' && (
-              <select
-                aria-label="Kind of siblings"
-                value={siblingType}
-                onChange={(e) => setSiblingType(e.target.value)}
-                className={field}
-              >
-                {SIBLING_TYPES.filter((t) => t.id !== 'full').map((t) => (
-                  <option key={t.id} value={t.id}>{t.label}</option>
-                ))}
-              </select>
-            )}
+            <SiblingTypeField
+              label="Kind of siblings"
+              hint="They'll share a row. Parents can be added later, or not at all."
+              value={siblingType}
+              onChange={setSiblingType}
+              suggested={suggestedSiblingType}
+            />
 
             {siblingSuggestion && (
               <p className="text-xs leading-snug text-mist">

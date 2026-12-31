@@ -10,7 +10,7 @@ import {
   SIBLING_TYPES,
 } from '../utils/constants';
 import { formatName } from '../utils/names';
-import { FIELD, Label, RadioGroup, YearInput } from './FormFields';
+import { FIELD, Label, RadioGroup, SiblingTypeField, YearInput } from './FormFields';
 
 // This form's fields also tint their placeholder text.
 const field = `${FIELD} placeholder:text-mist`;
@@ -84,6 +84,14 @@ function labelFor(rel, otherName) {
 // year field says so, and where to put a "circa" instead.
 const YEAR_HINT = 'Digits only, like 1953. Not sure? Give your best guess, or leave it blank and write "about 1890" in Notes.';
 
+// What the chosen kind of sibling will do with the one parent on record.
+function siblingNote({ name, parentName }, type) {
+  if (!parentName) return `${name} has no parents on the board, so this can't be worked out.`;
+  if (type === 'step') return `They won't be linked to ${parentName}: step siblings have no parent in common.`;
+  if (type === 'adopted') return `They'll be linked to ${parentName} as an adopted child.`;
+  return `Only one parent of ${name} is on the board. They'll be linked to ${parentName} as a birth child.`;
+}
+
 function formValues(person) {
   return {
     firstName: person?.firstName || '',
@@ -105,6 +113,10 @@ export default function PersonModal({
   initialPerson,
   people,
   relationships = {},
+  // Set when adding a sibling whose kind the parents on the board don't
+  // settle: { name, parentName } of the person they're a sibling of, and of
+  // their one recorded parent, if any. The answer goes to onSave.
+  siblingOf = null,
   onSave,
   onCancel,
   // Closing with unsaved changes, other than by Cancel, asks through this.
@@ -114,6 +126,7 @@ export default function PersonModal({
   onDeleteRelationship,
 }) {
   const [form, setForm] = useState({});
+  const [siblingType, setSiblingType] = useState('full');
   const additionalNamesId = useId();
   const yearHintId = useId();
   // What the form was last filled from, to tell the person's own edits
@@ -130,6 +143,7 @@ export default function PersonModal({
     filledFromRef.current = next;
     if (!previous || previous.id !== next.id) {
       setForm(next.values);
+      setSiblingType('full');
       return;
     }
     // Same person, changed underneath the open form (editing a link here to
@@ -172,9 +186,18 @@ export default function PersonModal({
   // Escape, the × and a click outside are easy to do by accident.
   const close = () => {
     const start = filledFromRef.current?.values;
-    const changed = start && Object.keys(start).some((key) => form[key] !== start[key]);
+    const changed =
+      (siblingOf && siblingType !== 'full') || (start && Object.keys(start).some((key) => form[key] !== start[key]));
     if (changed) confirmDiscard(onCancel);
     else onCancel();
+  };
+
+  // The year of death is hidden while they're marked alive. Saving drops it,
+  // rather than keeping a value nobody can see and then warning about it.
+  const save = () => {
+    const data = deceased ? form : { ...form, deathYear: '' };
+    if (siblingOf) onSave(data, siblingType);
+    else onSave(data);
   };
 
   return (
@@ -183,8 +206,20 @@ export default function PersonModal({
       title={mode === 'edit' ? 'Edit person' : 'Add a person'}
       subtitle="Only name, gender and living status are needed — everything else is optional."
       onClose={close}
+      onSubmit={save}
       size="md"
     >
+      {siblingOf && (
+        <div className="mb-5 space-y-2 rounded-xl border border-cyan-soft bg-paper p-3.5">
+          <SiblingTypeField
+            label={`How is this person related to ${siblingOf.name}?`}
+            value={siblingType}
+            onChange={setSiblingType}
+          />
+          <p className="text-xs leading-snug text-mist">{siblingNote(siblingOf, siblingType)}</p>
+        </div>
+      )}
+
       <Zone eyebrow="Mandatory" first>
         <div className="grid grid-cols-2 gap-3">
           <label className="block">
@@ -392,6 +427,7 @@ export default function PersonModal({
       <div className="mt-6 flex gap-2">
         {mode === 'edit' && onRequestDelete && (
           <button
+            type="button"
             onClick={onRequestDelete}
             className="rounded-xl border border-hairline px-4 py-2.5 font-medium text-rose transition-colors hover:bg-rose/10"
           >
@@ -399,16 +435,14 @@ export default function PersonModal({
           </button>
         )}
         <button
+          type="button"
           onClick={onCancel}
           className="flex-1 rounded-xl border border-hairline bg-white px-4 py-2.5 font-medium text-ink transition-colors hover:bg-cyan-wash"
         >
           Cancel
         </button>
         <button
-          // The year of death is hidden while they're marked alive. Saving
-          // drops it, rather than keeping a value nobody can see and then
-          // warning about it.
-          onClick={() => onSave(deceased ? form : { ...form, deathYear: '' })}
+          type="submit"
           className="flex-1 rounded-xl bg-cyan-deep px-4 py-2.5 font-medium text-white transition-colors hover:bg-ink"
         >
           {mode === 'edit' ? 'Save changes' : 'Add person'}

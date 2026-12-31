@@ -93,6 +93,20 @@ describe('Escape with stacked dialogs (F7)', () => {
   });
 });
 
+describe('someone with only a last name (F13)', () => {
+  it('is called the same thing in the people list as in dialogs', () => {
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({ version: 1, people: { s: { ...P('s', '', 360), lastName: 'Solo' } }, relationships: {} })
+    );
+    render(h(App));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Solo' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Solo');
+    expect(document.body.textContent).not.toContain('Unnamed');
+  });
+});
+
 describe('the board click menu', () => {
   const menuItems = () => screen.queryAllByRole('menuitem').map((b) => b.textContent);
 
@@ -825,5 +839,65 @@ describe('Escape on a phone (18)', () => {
     escape();
     expect(dialogTitles()).toEqual([]);
     expect(panel()).toBeTruthy();
+  });
+});
+
+describe('Add a sibling asks which kind when the parents don\'t settle it', () => {
+  const birth = (a, b) => ({ id: `${a}${b}`, kind: 'parent', a, b, type: 'birth' });
+  const open = (relationships) => {
+    const people = Object.fromEntries(
+      ['Ann', 'Bob', 'Mum', 'Dad'].map((name, i) => [name.toLowerCase(), P(name.toLowerCase(), name, 200 * i)])
+    );
+    window.localStorage.setItem(KEY, JSON.stringify({ version: 1, people, relationships }));
+    render(h(App));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Ann Lee' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add a sibling' }));
+  };
+  const question = () => screen.queryByRole('radiogroup', { name: 'How is this person related to Ann Lee?' });
+  const save = () => {
+    fireEvent.change(screen.getByPlaceholderText('Amara'), { target: { value: 'New' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' }).at(-1));
+    const { people, relationships } = JSON.parse(window.localStorage.getItem(KEY));
+    const id = Object.values(people).find((p) => p.firstName === 'New').id;
+    return Object.values(relationships)
+      .filter((r) => r.kind === 'sibling' && [r.a, r.b].includes(id))
+      .map((r) => `${r.a === id ? r.b : r.a}: ${r.type}`)
+      .sort();
+  };
+  const step = { s: { id: 's', kind: 'sibling', a: 'ann', b: 'bob', type: 'step' } };
+
+  it('no parents and a step sibling: Fully biological is preselected, and Bob stays a step sibling', () => {
+    open(step);
+    expect(question()).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Fully biological' }).getAttribute('aria-checked')).toBe('true');
+    expect(save()).toEqual(['ann: full', 'bob: step']);
+  });
+
+  it('a different choice is saved', () => {
+    open({});
+    fireEvent.click(screen.getByRole('radio', { name: 'Other' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Kind of siblings' }), { target: { value: 'step' } });
+    expect(save()).toEqual(['ann: step']);
+  });
+
+  it('is not shown when both parents are recorded, nor when adding anyone else', () => {
+    open({ m: birth('mum', 'ann'), d: birth('dad', 'ann') });
+    expect(question()).toBe(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Bob Lee' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add a child' }));
+    expect(question()).toBe(null);
+  });
+
+  it('starts again from Fully biological each time the form opens, and counts as a change', () => {
+    open({});
+    fireEvent.click(screen.getByRole('radio', { name: 'Other' }));
+    escape();
+    expect(dialogTitles().length).toBe(2);
+    fireEvent.click(screen.getAllByRole('button').find((b) => /discard/i.test(b.textContent)));
+    expect(dialogTitles()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Ann Lee' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add a sibling' }));
+    expect(screen.getByRole('radio', { name: 'Fully biological' }).getAttribute('aria-checked')).toBe('true');
   });
 });

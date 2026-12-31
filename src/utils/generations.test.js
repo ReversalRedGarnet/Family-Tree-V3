@@ -10,6 +10,8 @@ import {
   inferSiblingType,
   siblingGroupOf,
   planSiblingMerge,
+  planNewSibling,
+  newSiblingType,
   findUnlinkedPartnerChildren,
   partnerChildLinksToWrite,
   generationOffset,
@@ -391,5 +393,56 @@ describe('planSiblingMerge: generations', () => {
     const { pairs, blocked } = planSiblingMerge('a', 'b', 'full', rels);
     expect(blocked).toBeNull();
     expect(pairs.map((p) => [p.a, p.b])).toEqual([['a', 'b'], ['c', 'b']]);
+  });
+});
+
+describe('planNewSibling (Add a sibling)', () => {
+  const sib = (a, b, type) => ({ id: `${a}-${b}`, kind: 'sibling', a, b, type });
+  const parent = (a, b, type = 'birth') => ({ id: `${a}-${b}`, kind: 'parent', a, b, type });
+  const board = (...rels) => Object.fromEntries(rels.map((r) => [r.id, r]));
+  // Every link the newcomer arrives with, as "kind other: type".
+  const plan = (type, ...rels) =>
+    planNewSibling('ann', 'new', type, board(...rels))
+      .map((l) => `${l.kind} ${l.a === 'new' ? l.b : l.a}: ${l.details.type}`)
+      .sort();
+
+  it('no parents recorded: the link to Ann has the type that was chosen', () => {
+    expect(plan('full')).toEqual(['sibling ann: full']);
+    expect(plan('half')).toEqual(['sibling ann: half']);
+  });
+
+  it("no parents recorded, Ann has a step sibling: a full sibling of Ann's is Bob's step sibling too", () => {
+    expect(plan('full', sib('ann', 'bob', 'step'))).toEqual(['sibling ann: full', 'sibling bob: step']);
+    // The same link recorded the other way round.
+    expect(plan('full', sib('bob', 'ann', 'step'))).toEqual(['sibling ann: full', 'sibling bob: step']);
+  });
+
+  it('any other choice applies to the whole group', () => {
+    expect(plan('half', sib('ann', 'bob', 'step'))).toEqual(['sibling ann: half', 'sibling bob: half']);
+  });
+
+  it("two shared birth parents settle it: nothing is asked, and Ann's links are still copied", () => {
+    const rels = [parent('mum', 'ann'), parent('dad', 'ann'), sib('ann', 'bob', 'step')];
+    expect(newSiblingType('ann', board(...rels))).toBe('full');
+    // The question wasn't shown, so whatever is passed for it is ignored.
+    expect(plan('half', ...rels)).toEqual(['parent dad: birth', 'parent mum: birth', 'sibling bob: step']);
+  });
+
+  it('a non-birth parent settles it as adopted', () => {
+    expect(newSiblingType('ann', board(parent('mum', 'ann', 'adoptive')))).toBe('adopted');
+  });
+
+  it("no parents, or one birth parent, doesn't settle it", () => {
+    expect(newSiblingType('ann', board())).toBe(null);
+    expect(newSiblingType('ann', board(parent('mum', 'ann')))).toBe(null);
+  });
+
+  it('one birth parent: the choice is recorded, and the shared parent fits it', () => {
+    const mum = parent('mum', 'ann');
+    expect(plan('full', mum)).toEqual(['parent mum: birth', 'sibling ann: full']);
+    expect(plan('half', mum)).toEqual(['parent mum: birth', 'sibling ann: half']);
+    // Step siblings have no parent in common; adopted ones don't share a birth link.
+    expect(plan('step', mum)).toEqual(['sibling ann: step']);
+    expect(plan('adopted', mum)).toEqual(['parent mum: adoptive', 'sibling ann: adopted']);
   });
 });

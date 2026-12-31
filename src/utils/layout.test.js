@@ -377,6 +377,32 @@ describe('settleDroppedX', () => {
   });
 });
 
+describe('a second Tidy moves nobody', () => {
+  it("even when two groups in a row are centred on the same spot, and the first Tidy changed one's leftmost card", () => {
+    // Cal's father sits on the centre line, so Cal and Dee are centred there.
+    // Dee's ex has no parents on the board, so the centre line is his too.
+    // Dee starts out left of Cal; Tidy puts Cal first.
+    const at = (id, slot) => ({ id, position: { x: slotX(slot), y: 0 } });
+    const people = {
+      'a-cal': at('a-cal', 6),
+      'b-ex': at('b-ex', 0),
+      'c-dee': at('c-dee', 2),
+      father: at('father', 1),
+      wife1: at('wife1', 0),
+      wife2: at('wife2', 8),
+    };
+    const relationships = {
+      r1: { id: 'r1', kind: 'partner', a: 'father', b: 'wife1' },
+      r2: { id: 'r2', kind: 'partner', a: 'father', b: 'wife2' },
+      r3: { id: 'r3', kind: 'parent', a: 'father', b: 'a-cal' },
+      r4: { id: 'r4', kind: 'partner', a: 'c-dee', b: 'a-cal' },
+      r5: { id: 'r5', kind: 'partner', a: 'c-dee', b: 'b-ex' },
+    };
+    const once = reflowAll({ people, relationships });
+    expect(reflowAll(once).people).toEqual(once.people);
+  });
+});
+
 describe('Tidy never hides one card under another', () => {
   // Every pair of cards in one row that overlap, as "id/id".
   const overlaps = (people) => {
@@ -406,7 +432,7 @@ describe('Tidy never hides one card under another', () => {
     expect(Math.abs(tidied.wife.position.x - tidied.sib2.position.x)).toBe(SLOT_STEP);
   });
 
-  it('holds for thousands of random trees', () => {
+  it('holds for thousands of random trees, and a second Tidy moves nobody', () => {
     // A fixed seed, so a failure is the same tree every time.
     let seed = 11;
     const random = (n) => {
@@ -435,7 +461,10 @@ describe('Tidy never hides one card under another', () => {
           relationships[id] = { id, kind: link.kind, a: link.a, b: link.b };
         });
       }
-      const found = overlaps(reflowAll({ people, relationships }).people);
+      const once = reflowAll({ people, relationships });
+      const twice = reflowAll(once).people;
+      const moved = Object.keys(twice).filter((id) => twice[id].position.x !== once.people[id].position.x);
+      const found = [...overlaps(once.people), ...moved.map((id) => `${id} moved again`)];
       if (found.length) {
         const links = Object.values(relationships).map((r) => `${r.kind} ${r.a} ${r.b}`);
         failures.push(`tree ${tree}: ${found.join(', ')} [${links.join('; ')}]`);
