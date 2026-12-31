@@ -8,9 +8,10 @@ let nextId = 1;
 // asked from inside an answer (the next "Also their child?" in a chain)
 // goes to the front, so a chain is never interrupted by an unrelated one.
 //
-// `resolve('onConfirm' | 'onCancel')` takes the current question off the
-// queue first and then runs its handler, so handlers never need to close
-// the dialog themselves. A question with no onCancel is simply dismissed.
+// `resolve('onConfirm' | 'onCancel' | 'onDismiss')` takes the current question
+// off the queue first and then runs its handler, so handlers never need to
+// close the dialog themselves. A question with no onCancel is simply
+// dismissed. One with an onDismiss tells closing it apart from cancelling.
 export function useConfirmQueue() {
   const [queue, setQueue] = useState([]);
   const current = queue[0] || null;

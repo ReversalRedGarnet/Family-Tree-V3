@@ -42,7 +42,7 @@ beforeEach(() => {
     KEY,
     JSON.stringify({ version: 1, people: { a: P('a', 'Ann', 360), b: P('b', 'Bea', 562) }, relationships: {} })
   );
-  drive.state = { ...drive.state, conflict: null, resolveConflict: vi.fn() };
+  drive.state = { ...drive.state, conflict: null, resolveConflict: vi.fn(), deferConflict: vi.fn() };
 });
 
 afterEach(cleanup);
@@ -67,8 +67,9 @@ describe('Escape with stacked dialogs (F7)', () => {
 
     escape();
 
-    // Escape answered the question on top ("Keep this device") ...
-    expect(drive.state.resolveConflict).toHaveBeenCalledWith('keep-local');
+    // Escape put off the question on top ("Decide later") ...
+    expect(drive.state.deferConflict).toHaveBeenCalledTimes(1);
+    expect(drive.state.resolveConflict).not.toHaveBeenCalled();
     // ... and the link dialog underneath is still there.
     expect(dialogTitles()).toEqual(['How are they related?']);
   });

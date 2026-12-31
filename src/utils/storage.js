@@ -9,6 +9,8 @@ const STORAGE_KEY = 'family-tree/graph/v1';
 const BACKUP_PREFIX = `${STORAGE_KEY}/backup-`;
 // The tree that was on the board when a copy was last opened over it.
 const REPLACED_KEY = `${STORAGE_KEY}/replaced`;
+// What was on Google Drive when a Drive conflict was last settled.
+const DRIVE_KEY = `${STORAGE_KEY}/drive`;
 
 // Bumped only if the saved shape ever needs to change incompatibly. A save
 // with a different version is never loaded half-understood — it's kept
@@ -268,7 +270,20 @@ export function backupReplacedGraph(graph) {
   }
 }
 
-export const isBackupKey = (key) => key === REPLACED_KEY || String(key).startsWith(BACKUP_PREFIX);
+// Keeps Drive's version, word for word, before anything replaces it; only the
+// latest one is kept. Returns false if it couldn't be written.
+export function backupDriveCopy(raw) {
+  if (!hasStorage()) return false;
+  try {
+    window.localStorage.setItem(DRIVE_KEY, raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const isBackupKey = (key) =>
+  key === REPLACED_KEY || key === DRIVE_KEY || String(key).startsWith(BACKUP_PREFIX);
 
 export function readBackup(key) {
   if (!hasStorage() || !isBackupKey(key)) return null;
@@ -289,17 +304,16 @@ export function deleteBackup(key) {
   }
 }
 
-function describeBackup(raw) {
-  const save = readSave(raw);
+function describeBackup(save) {
   if (save.status === 'unreadable') return "can't be read";
   if (save.status === 'unsupported-version') return 'from a different version';
   const count = Object.keys(save.people).length;
   return `${count} ${count === 1 ? 'person' : 'people'}`;
 }
 
-// Every backup in this browser, the replaced tree first. Only that one can be
-// opened: the others were set aside because the app couldn't use them, or
-// crashed with them on the board.
+// Every backup in this browser: the replaced tree, then Drive's version, then
+// the rest. The rest can't be opened: they were set aside because the app
+// couldn't use them, or crashed with them on the board.
 export function listBackups() {
   if (!hasStorage()) return [];
   let keys;
@@ -308,18 +322,27 @@ export function listBackups() {
   } catch {
     return [];
   }
-  const older = keys.filter((key) => key !== REPLACED_KEY).sort();
-  return [...keys.filter((key) => key === REPLACED_KEY), ...older].flatMap((key) => {
+  const older = keys.filter((key) => key.startsWith(BACKUP_PREFIX)).sort();
+  return [...[REPLACED_KEY, DRIVE_KEY].filter((key) => keys.includes(key)), ...older].flatMap((key) => {
     const raw = readBackup(key);
     if (raw === null) return [];
+    const save = readSave(raw);
     const replaced = key === REPLACED_KEY;
+    const fromDrive = key === DRIVE_KEY;
     const number = older.length > 1 ? ` ${older.indexOf(key) + 1}` : '';
     return [
       {
         key,
-        replaced,
-        label: replaced ? 'The tree you replaced' : `The older save${number}`,
-        detail: describeBackup(raw),
+        canOpen: replaced || (fromDrive && save.status === 'ok'),
+        label: replaced
+          ? 'The tree you replaced'
+          : fromDrive
+            ? 'The tree that was on Google Drive'
+            : `The older save${number}`,
+        fileName: replaced
+          ? copyFileName('family-tree-replaced')
+          : copyFileName(fromDrive ? 'family-tree-drive' : 'family-tree-backup'),
+        detail: describeBackup(save),
       },
     ];
   });

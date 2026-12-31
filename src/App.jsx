@@ -82,38 +82,6 @@ export default function App() {
   const armSelect = useCallback(() => setSelectArmed(true), []);
 
   const { people, relationships, loadRepairedCount, selectedIds, generation, conflicts } = tree;
-  const drive = useDriveSync({
-    people,
-    relationships,
-    replaceGraph: tree.replaceGraph,
-    pushToast,
-  });
-
-  // Drive found a version it can't reconcile silently — hand it to the
-  // person through the same confirm queue everything else uses. If another
-  // question is already open, this one waits behind it rather than
-  // replacing it. Whichever they pick overwrites the other side; Undo
-  // reaches back through it immediately after (and re-syncs, since an
-  // undo is just another change), but only until the next reload.
-  useEffect(() => {
-    if (!drive.conflict) return;
-    const savedWhen = drive.conflict.driveSavedAt
-      ? new Date(drive.conflict.driveSavedAt).toLocaleString()
-      : 'earlier';
-    askConfirm({
-      title: 'Different tree on Google Drive',
-      message: `Drive has a different version of this tree, last saved ${savedWhen}. Whichever you pick overwrites the other — Undo gets you back right after, but not once you reload.`,
-      confirmLabel: "Use Drive's version",
-      cancelLabel: 'Keep this device',
-      onConfirm: () => {
-        drive.resolveConflict('use-drive');
-      },
-      onCancel: () => {
-        drive.resolveConflict('keep-local');
-      },
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drive.conflict]);
 
   const warnings = useMemo(
     () => collectTreeWarnings(people, relationships),
@@ -315,6 +283,41 @@ export default function App() {
     onRoomFreed: retrySave,
   });
   const fileInputRef = useRef(null);
+
+  const drive = useDriveSync({
+    people,
+    relationships,
+    replaceGraph,
+    pushToast,
+    onDriveCopyKept: copies.refreshBackups,
+  });
+
+  // Drive found a version it can't reconcile silently — hand it to the
+  // person through the same confirm queue everything else uses. If another
+  // question is already open, this one waits behind it rather than
+  // replacing it. Closing it decides nothing: sync stays paused, and the
+  // sidebar's button asks again.
+  const latestDriveRef = useRef(drive);
+  latestDriveRef.current = drive;
+  useEffect(() => {
+    if (!drive.conflict || drive.conflictDeferred) return;
+    const savedWhen = drive.conflict.driveSavedAt
+      ? new Date(drive.conflict.driveSavedAt).toLocaleString()
+      : 'earlier';
+    askConfirm({
+      title: 'Different tree on Google Drive',
+      message: `Drive has a different version of this tree, last saved ${savedWhen}. The one you pick replaces the other. Nothing is replaced until you choose.\n\nDrive's version is kept under Backups in this browser either way. After "Use Drive's version", Undo brings back this device's tree, until you reload.`,
+      confirmLabel: "Use Drive's version",
+      cancelLabel: 'Keep this device',
+      dismissLabel: 'Decide later',
+      onConfirm: () => latestDriveRef.current.resolveConflict('use-drive'),
+      onCancel: () => latestDriveRef.current.resolveConflict('keep-local'),
+      onDismiss: () => {
+        latestDriveRef.current.deferConflict();
+        pushToast('Drive sync is paused until you choose which tree to keep. The button is in the side panel.', 'info', 6000);
+      },
+    });
+  }, [drive.conflict, drive.conflictDeferred, askConfirm, pushToast]);
 
   const closeMenu = useCallback(() => setContextMenu(CLOSED_MENU), []);
   const nameOf = useCallback((id) => nameById(people, id), [people]);
@@ -1143,9 +1146,11 @@ export default function App() {
         cancelLabel={confirmState?.cancelLabel}
         onConfirm={() => resolveConfirm('onConfirm')}
         // Runs the question's own onCancel when it has one (the Drive
-        // conflict's "keep this device", the shared-child "No"); otherwise
+        // conflict's "Keep this device", the shared-child "No"); otherwise
         // dismissing it is the whole answer.
         onCancel={() => resolveConfirm('onCancel')}
+        dismissLabel={confirmState?.dismissLabel}
+        onDismiss={() => resolveConfirm(confirmState?.onDismiss ? 'onDismiss' : 'onCancel')}
       />
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />

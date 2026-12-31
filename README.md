@@ -80,7 +80,9 @@ and recovery, connectors, dates, export scaling, zoom and wheel handling,
 colour contrast) and of the hooks (`useFamilyTree`, `useDriveSync`,
 `useConfirmQueue`). Others render components, or the whole app with a
 stand-in for the board, in jsdom to check dialogs, focus, labels, saving,
-several open tabs, opening copies and the error screen.
+several open tabs, opening copies and the error screen. Drive sync is tested
+against a fake Google (`src/testing/fakeGoogle.js`); no test contacts the real
+one.
 
 ## Hosting it on GitHub Pages
 
@@ -143,7 +145,7 @@ src/
     FormFields.jsx          Field style, label, radio group, sibling type and year input shared by the dialogs
     ExportModal.jsx         Name, Look, PNG/PDF
     ContextMenu.jsx         The menus: right-click, long-press, or a click on empty board
-    ConfirmDialog.jsx       Yes/no question
+    ConfirmDialog.jsx       Yes/no question, with an optional "decide later"
     OpenCopyDialog.jsx      "Open this copy?", before one replaces a tree
     Modal.jsx               Shared dialog shell; only the top dialog takes keys
     Tooltip.jsx             Hover/focus tooltip and the (i) hint button
@@ -169,6 +171,8 @@ src/
     exportTree.js           PNG/PDF export
     driveConfig.js          Your Google OAuth client ID (the one file to edit for Drive)
     driveSync.js            Drive REST calls and the sign-in reconciliation decision
+  testing/
+    fakeGoogle.js           Stand-in for Google sign-in and Drive, for tests only
   **/*.test.js              Vitest tests
 ```
 
@@ -529,8 +533,9 @@ or another.
 - If the tree can't be backed up (storage full, say), it isn't replaced until
   you've saved a copy of it as it is now.
 
-**Backups in this browser** also lists saves the app set aside itself (see
-below), to download or delete.
+**Backups in this browser** also lists the last tree that was on Google Drive
+when you [chose between two trees](#what-it-does), to open, download or delete,
+and saves the app set aside itself (see below), to download or delete.
 
 ### When something goes wrong
 
@@ -603,29 +608,51 @@ controls.
   this device:
   - Drive empty, this device has a tree: it's uploaded.
   - This device empty, Drive has a tree: it's downloaded.
+  - Both hold the same tree: nothing to do.
   - Drive hasn't changed since this device last synced: this device's tree
     is uploaded.
   - Otherwise (another device saved since, or this device has never synced
-    with that file): you choose **Use Drive's version** or **Keep this
-    device**. The other side is overwritten. Undo can bring back this
-    device's tree after **Use Drive's version**, until you reload. Nothing
-    brings back Drive's copy after **Keep this device**, and pressing
-    **Escape** on the question counts as **Keep this device**.
+    with that file): you choose **Use Drive's version**, **Keep this
+    device** or **Decide later**.
+- **Choosing between two trees.** The one you pick replaces the other.
+  - **Decide later** replaces nothing, and so do **Escape**, the **×** and a
+    click outside the question. Sync pauses, changes are still saved in this
+    browser, and the sidebar shows **Choose which tree to keep**. After a
+    reload, you're asked again when you reconnect.
+  - Whichever tree you pick, Drive's version, as it is at that moment, is
+    first kept under **Backups in this browser**. Only the latest one is
+    kept. If there's no room for it, **Keep this device** replaces nothing
+    until you've downloaded it.
+  - After **Use Drive's version**, Undo brings back this device's tree, until
+    you reload.
 - **Downloads are checked.** A downloaded tree goes through the same checks
-  as a local save: a file from a different app version is refused, and
-  broken records are skipped. **Keep this device** makes no such check: it
-  overwrites whatever is on Drive.
+  as a local save, and broken records are skipped.
+- **A newer version's file is left alone.** If the file on Drive was saved by
+  a different version of the app, it's neither loaded nor replaced, at
+  sign-in, by an upload or by **Keep this device**. Sync stops with a message
+  asking you to reload the page to get the newest version.
+- **Signing out** ends sync at once, whatever it was doing. An upload already
+  on its way may still reach Drive, but it doesn't sign you back in, and
+  nothing still downloading replaces your tree.
 - **Ongoing saves.** After that, every change is uploaded about 2.5 seconds
-  after you stop editing. While you're signed in, the app also keeps
-  uploading the same tree every few seconds when nothing has changed. A
-  failed upload is retried a few times with
-  growing delays before an error is shown.
+  after you stop editing. Nothing is uploaded while nothing changes. A
+  failed upload is retried a few times with growing delays before an error is
+  shown, and a retry sends the tree as it is by then. The sidebar shows
+  **Synced to Drive** with a green dot, or **Syncing…** with a pulsing cyan
+  one.
+- **Another device's save isn't overwritten.** Just before each upload the app
+  checks whether Drive has changed since this device last synced. If it holds
+  a different tree, you get the same question as at sign-in and nothing is
+  uploaded until you choose. If it holds a tree this device already had, the upload goes ahead.
 
 ### What it doesn't do
 
-- **No real-time collaboration.** The comparison happens once, at sign-in.
-  Two devices signed in at the same time overwrite each other's uploads,
-  even if one of them is idle; nothing is merged.
+- **No real-time collaboration.** Drive is checked at sign-in and before each
+  upload, not in between, so an idle device doesn't show another device's
+  changes. Nothing is merged: when both have changed, you choose one.
+- **It can't rule out two uploads in the same instant.** Google Drive can't
+  make an upload depend on the check before it, so if two devices save within
+  the same moment, the later one wins.
 - **It doesn't rely on this device's clock.** Whether Drive has changed
   since this device last synced is judged by Drive's own save times, so a
   device whose clock is wrong can't misjudge it.
