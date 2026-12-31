@@ -70,7 +70,7 @@ function Backups({ backups, onOpen, onDownload, onDelete }) {
               {backup.label} <span className="text-mist">({backup.detail})</span>
             </p>
             <div className="mt-1 flex gap-1.5">
-              {backup.replaced && (
+              {backup.canOpen && (
                 <button onClick={() => onOpen(backup)} aria-label={`Open ${name}`} className={`${BACKUP_BUTTON} text-cyan-deep`}>
                   Open
                 </button>
@@ -92,15 +92,49 @@ function Backups({ backups, onOpen, onDownload, onDelete }) {
 function SyncStatus({ drive }) {
   if (!drive.configured) return null;
 
-  const { status, conflict, failedResolution, lastSyncedAt, canReconnect, reconnect, signIn, signOut, retryResolveConflict } =
-    drive;
+  const {
+    status,
+    conflict,
+    conflictDeferred,
+    reopenConflict,
+    failedResolution,
+    lastSyncedAt,
+    canReconnect,
+    reconnect,
+    signIn,
+    signOut,
+    retryResolveConflict,
+  } = drive;
 
   // Relies on useDriveSync always clearing `conflict` before it ever lands
   // on status 'error' -- a failed conflict RESOLUTION (as opposed to a
   // freshly detected one still awaiting a decision) clears `conflict` for
   // exactly this reason, so an error from it still falls through to the
   // branch below instead of being hidden here along with the dialog.
-  if (conflict) return null; // the conflict dialog itself covers this moment
+  if (conflict && !conflictDeferred) return null; // the conflict dialog itself covers this moment
+
+  if (conflict) {
+    return (
+      <div className="mb-3 rounded-xl border border-hairline bg-paper px-3 py-2.5">
+        <button
+          onClick={reopenConflict}
+          className="w-full rounded-lg bg-white px-3 py-2 text-left text-xs font-medium text-cyan-deep transition-colors hover:bg-cyan-wash"
+        >
+          Choose which tree to keep
+        </button>
+        <p className="mt-1.5 px-1 text-[11px] leading-snug text-mist">
+          Google Drive has a different tree. Drive sync is paused until you choose. Changes are still saved in this
+          browser.
+        </p>
+        <button
+          onClick={signOut}
+          className="mt-1.5 px-1 text-[11px] font-medium text-mist underline-offset-2 hover:underline"
+        >
+          Sign out
+        </button>
+      </div>
+    );
+  }
 
   if (status === 'signed-out' || status === 'error') {
     // A failed conflict RESOLUTION gets its own retry: the person already

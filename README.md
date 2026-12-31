@@ -145,7 +145,7 @@ src/
     FormFields.jsx          Field style, label, radio group, sibling type and year input shared by the dialogs
     ExportModal.jsx         Name, Look, PNG/PDF
     ContextMenu.jsx         The menus: right-click, long-press, or a click on empty board
-    ConfirmDialog.jsx       Yes/no question
+    ConfirmDialog.jsx       Yes/no question, with an optional "decide later"
     OpenCopyDialog.jsx      "Open this copy?", before one replaces a tree
     Modal.jsx               Shared dialog shell; only the top dialog takes keys
     Tooltip.jsx             Hover/focus tooltip and the (i) hint button
@@ -533,8 +533,9 @@ or another.
 - If the tree can't be backed up (storage full, say), it isn't replaced until
   you've saved a copy of it as it is now.
 
-**Backups in this browser** also lists saves the app set aside itself (see
-below), to download or delete.
+**Backups in this browser** also lists the last tree that was on Google Drive
+when you [chose between two trees](#what-it-does), to open, download or delete,
+and saves the app set aside itself (see below), to download or delete.
 
 ### When something goes wrong
 
@@ -611,11 +612,19 @@ controls.
   - Drive hasn't changed since this device last synced: this device's tree
     is uploaded.
   - Otherwise (another device saved since, or this device has never synced
-    with that file): you choose **Use Drive's version** or **Keep this
-    device**. The other side is overwritten. Undo can bring back this
-    device's tree after **Use Drive's version**, until you reload. Nothing
-    brings back Drive's copy after **Keep this device**, and pressing
-    **Escape** on the question counts as **Keep this device**.
+    with that file): you choose **Use Drive's version**, **Keep this
+    device** or **Decide later**.
+- **Choosing between two trees.** The one you pick replaces the other.
+  - **Decide later** replaces nothing, and so do **Escape**, the **×** and a
+    click outside the question. Sync pauses, changes are still saved in this
+    browser, and the sidebar shows **Choose which tree to keep**. After a
+    reload, you're asked again when you reconnect.
+  - Whichever tree you pick, Drive's version, as it is at that moment, is
+    first kept under **Backups in this browser**. Only the latest one is
+    kept. If there's no room for it, **Keep this device** replaces nothing
+    until you've downloaded it.
+  - After **Use Drive's version**, Undo brings back this device's tree, until
+    you reload.
 - **Downloads are checked.** A downloaded tree goes through the same checks
   as a local save: a file from a different app version is refused, and
   broken records are skipped. **Keep this device** makes no such check: it
@@ -627,7 +636,7 @@ controls.
 - **Another device's save isn't overwritten.** Just before each upload the app
   checks whether Drive has changed since this device last synced. If it holds
   a different tree, you get the same question as at sign-in and nothing is
-  uploaded. If it holds a tree this device already had, the upload goes ahead.
+  uploaded until you choose. If it holds a tree this device already had, the upload goes ahead.
 
 ### What it doesn't do
 

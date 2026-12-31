@@ -8,7 +8,7 @@ import {
   sameTree,
   uploadAppDataFile,
 } from '../utils/driveSync';
-import { hasStorage } from '../utils/storage';
+import { backupDriveCopy, copyFileName, downloadRawSave, hasStorage } from '../utils/storage';
 
 const FLAG_KEY = 'family-tree/drive-sync/v1';
 export const PUSH_DEBOUNCE_MS = 2500;
@@ -161,10 +161,13 @@ function emptyGraph(people, relationships) {
 // this hook assumes `configured` has already been checked by the caller.
 export const driveSyncConfigured = isConfigured();
 
-export function useDriveSync({ people, relationships, replaceGraph, pushToast }) {
+export function useDriveSync({ people, relationships, replaceGraph, pushToast, onDriveCopyKept }) {
   const [status, setStatus] = useState('signed-out'); // signed-out | connecting | signed-in | syncing | conflict | error
   const [errorMessage, setErrorMessage] = useState(null);
-  const [conflict, setConflict] = useState(null); // { driveSavedAt, fileId } while a fresh choice is pending -- the confirm dialog (App.jsx) is showing exactly while this is set
+  const [conflict, setConflict] = useState(null); // { driveSavedAt, fileId } while a fresh choice is pending -- the confirm dialog (App.jsx) is showing while this is set, unless it's been put off
+  // The person closed the question without choosing. `conflict` stays set, so
+  // nothing is uploaded; the sidebar offers the question again.
+  const [conflictDeferred, setConflictDeferred] = useState(false);
   // Set only when carrying out an ALREADY-MADE conflict choice fails (the
   // network drops between the person answering and the request landing).
   // `conflict` itself is deliberately NOT reused for this: by the time this
@@ -184,6 +187,9 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
   // An upload that hasn't been confirmed. It may have reached Drive even
   // though its answer never came back.
   const unconfirmedRef = useRef(null);
+  // Drive's version, once the person has downloaded it because there was no
+  // room to keep it in this browser.
+  const downloadedDriveRef = useRef(null);
   const pushTimerRef = useRef(null);
   // The routine autosync's own retry-with-backoff timer, deliberately kept
   // separate from pushTimerRef (the plain debounce): the effect that owns
@@ -284,8 +290,12 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
     // Any earlier failed resolution is stale: this is a new decision to
     // make, not a retry of the last one.
     setFailedResolution(null);
+    setConflictDeferred(false);
     setConflict({ driveSavedAt: remote.modifiedTime, fileId: remote.id });
   }, []);
+
+  const deferConflict = useCallback(() => setConflictDeferred(true), []);
+  const reopenConflict = useCallback(() => setConflictDeferred(false), []);
 
   // Runs once a token is in hand: find out what Drive has, decide what that
   // means against what THIS device remembers, and either carry it out
@@ -376,26 +386,91 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
     }
   }, [ensureTokenClient, runHandshake]);
 
+  // Puts Drive's version somewhere safe in this browser. Returns false if it
+  // couldn't be, and the person hasn't downloaded it either.
+  const keepDriveCopy = useCallback(
+    (file) => {
+      // An empty tree must not take the place of a real backup. Nor must this
+      // device's own tree, which is what Drive holds if an upload landed but
+      // its answer was lost.
+      const nothingToLose =
+        file.status === 'ok' &&
+        !file.droppedCount &&
+        (emptyGraph(file.people, file.relationships) || sameTree(file, unconfirmedRef.current));
+      if (nothingToLose || file.raw === downloadedDriveRef.current) return true;
+      if (!backupDriveCopy(file.raw)) return false;
+      onDriveCopyKept?.();
+      return true;
+    },
+    [onDriveCopyKept]
+  );
+
+  // Runs `work` with the current token. The question can sit unanswered for
+  // longer than a token lasts (about an hour), so one that Drive no longer
+  // accepts is renewed quietly, once.
+  const withToken = useCallback(
+    async (work) => {
+      try {
+        return await work(tokenRef.current);
+      } catch (err) {
+        if (err?.status !== 401) throw err;
+        const client = await ensureTokenClient();
+        tokenRef.current = await requestToken(client, '');
+        return work(tokenRef.current);
+      }
+    },
+    [ensureTokenClient]
+  );
+
   // The actual work of carrying out a conflict choice, shared by a fresh
   // resolution (resolveConflict, reading from `conflict`) and a retry of one
   // that failed (retryResolveConflict, reading from `failedResolution`) --
   // `target` is deliberately passed in rather than read from `conflict`
   // directly, since a retry runs precisely when `conflict` has already been
   // cleared (see the catch block below).
+  //
+  // Drive is read again here: the answer can come long after the question,
+  // and it's what's there NOW that is about to be loaded or replaced.
   const performResolution = useCallback(
     async (choice, target) => {
       if (!target || !tokenRef.current) return;
-      const token = tokenRef.current;
       setStatus('syncing');
       try {
+        const { remote, file } = await withToken(async (token) => {
+          const found = await findAppDataFile(token);
+          return { remote: found, file: found && readDriveFile(await downloadAppDataFile(token, found.id)) };
+        });
         if (choice === 'use-drive') {
-          const tree = usableTree(readDriveFile(await downloadAppDataFile(token, target.fileId)));
+          if (!remote) throw new Error('There is no tree on Google Drive any more. Sign in again to upload this one.');
+          const tree = usableTree(file);
           const graph = { people: tree.people, relationships: tree.relationships };
+          // Undo brings this device's tree back, and that then replaces
+          // Drive's, so Drive's is kept for this choice as well.
+          const kept = keepDriveCopy(file);
           replaceGraph(graph);
-          markSynced(target.fileId, target.driveSavedAt, graph);
-          pushToast?.('Loaded the version from Drive.', 'success', 4000);
+          markSynced(remote.id, remote.modifiedTime, graph);
+          if (kept) pushToast?.('Loaded the version from Drive.', 'success', 4000);
+          else {
+            pushToast?.(
+              'Loaded the version from Drive. There was no room to keep a backup of it in this browser, so use Save a copy before you undo this.',
+              'warning',
+              8000
+            );
+          }
         } else {
-          await upload(token, target.fileId, latestGraphRef.current);
+          if (remote && !keepDriveCopy(file)) {
+            pushToast?.("Drive's version couldn't be kept in this browser. Download it to be able to replace it.", 'warning', 0, {
+              label: 'Download it',
+              onClick: () => {
+                downloadRawSave(file.raw, copyFileName('family-tree-drive'));
+                downloadedDriveRef.current = file.raw;
+              },
+            });
+            throw new Error(
+              "Drive's version wasn't replaced, because there's no room to keep a copy of it in this browser. Download it first, then try again."
+            );
+          }
+          await withToken((token) => upload(token, remote?.id || null, latestGraphRef.current));
           pushToast?.('Kept this device\u2019s tree and updated Drive to match.', 'success', 4000);
         }
         setStatus('signed-in');
@@ -415,7 +490,7 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
         setFailedResolution({ ...target, choice });
       }
     },
-    [upload, markSynced, replaceGraph, pushToast]
+    [withToken, keepDriveCopy, upload, markSynced, replaceGraph, pushToast]
   );
 
   const resolveConflict = useCallback(
@@ -578,6 +653,9 @@ export function useDriveSync({ people, relationships, replaceGraph, pushToast })
     status,
     errorMessage,
     conflict,
+    conflictDeferred,
+    deferConflict,
+    reopenConflict,
     failedResolution,
     lastSyncedAt,
     canReconnect,

@@ -216,3 +216,118 @@ describe("another device's save is never overwritten unasked", () => {
     expect(flags().fileId).toBe(google.file.id);
   });
 });
+
+describe('answering the conflict question', () => {
+  const KEPT = 'family-tree/graph/v1/drive';
+  const keptNames = () =>
+    Object.values(JSON.parse(window.localStorage.getItem(KEPT)).people).map((p) => p.firstName).sort();
+
+  async function inConflict() {
+    google.saveFromElsewhere(treeOf('Drive'));
+    const here = device(treeOf('Mine'));
+    await here.signIn();
+    expect(here.drive.status).toBe('conflict');
+    return here;
+  }
+
+  it('deciding later changes neither side, and uploads nothing until it is decided', async () => {
+    const here = await inConflict();
+    await here.do((drive) => drive.deferConflict());
+    here.edit(treeOf('Mine', 'More'));
+    await wait(60000);
+    expect(google.count('upload')).toBe(0);
+    expect(google.names()).toEqual(['Drive']);
+    expect(here.names()).toEqual(['Mine', 'More']);
+    expect(here.drive.conflictDeferred).toBe(true);
+
+    await here.do((drive) => drive.reopenConflict());
+    expect(here.drive.conflictDeferred).toBe(false);
+    await here.do((drive) => drive.resolveConflict('keep-local'));
+    expect(google.names()).toEqual(['Mine', 'More']);
+    expect(here.drive.status).toBe('signed-in');
+  });
+
+  it("keeps Drive's version in this browser before replacing it", async () => {
+    const here = await inConflict();
+    let keptAtUpload = null;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (url, options) => {
+      if (options?.method === 'PATCH') keptAtUpload = window.localStorage.getItem(KEPT);
+      return realFetch(url, options);
+    };
+    await here.do((drive) => drive.resolveConflict('keep-local'));
+    globalThis.fetch = realFetch;
+    expect(keptAtUpload).not.toBe(null);
+    expect(keptNames()).toEqual(['Drive']);
+    expect(google.names()).toEqual(['Mine']);
+  });
+
+  it('keeps what is on Drive when the answer comes, not when the question did', async () => {
+    const here = await inConflict();
+    google.saveFromElsewhere(treeOf('Drive', 'Newer'));
+    await here.do((drive) => drive.resolveConflict('keep-local'));
+    expect(keptNames()).toEqual(['Drive', 'Newer']);
+  });
+
+  it("Use Drive's version loads what is there now, and keeps it too, as Undo here would replace it", async () => {
+    const here = await inConflict();
+    google.saveFromElsewhere(treeOf('Drive', 'Newer'));
+    await here.do((drive) => drive.resolveConflict('use-drive'));
+    expect(here.names()).toEqual(['Drive', 'Newer']);
+    expect(keptNames()).toEqual(['Drive', 'Newer']);
+    await wait(60000);
+    expect(google.count('upload')).toBe(0);
+  });
+
+  it("a file that can't be read is kept word for word", async () => {
+    google.saveFromElsewhere('{"people":');
+    const here = device(treeOf('Mine'));
+    await here.signIn();
+    await here.do((drive) => drive.resolveConflict('keep-local'));
+    expect(window.localStorage.getItem(KEPT)).toBe('{"people":');
+    expect(google.names()).toEqual(['Mine']);
+  });
+
+  it("trying again after a lost answer doesn't put this device's own tree in place of the kept one", async () => {
+    const here = await inConflict();
+    google.failNext('upload', { lands: true });
+    await here.do((drive) => drive.resolveConflict('keep-local'));
+    expect(here.drive.failedResolution).toMatchObject({ choice: 'keep-local' });
+    expect(google.names()).toEqual(['Mine']);
+    await here.do((drive) => drive.retryResolveConflict());
+    expect(here.drive.status).toBe('signed-in');
+    expect(keptNames()).toEqual(['Drive']);
+  });
+
+  it("replaces nothing if there's no room to keep Drive's version, until it has been downloaded", async () => {
+    const here = await inConflict();
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(key, value) {
+      if (key === KEPT) throw new DOMException('full', 'QuotaExceededError');
+      return real.call(this, key, value);
+    });
+    await here.do((drive) => drive.resolveConflict('keep-local'));
+    expect(google.names()).toEqual(['Drive']);
+    expect(here.drive.status).toBe('error');
+    expect(here.drive.errorMessage).toMatch(/wasn't replaced/);
+
+    const { label, onClick } = here.pushToast.mock.calls.at(-1)[3];
+    expect(label).toBe('Download it');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    act(() => onClick());
+    expect(click).toHaveBeenCalledTimes(1);
+    await here.do((drive) => drive.retryResolveConflict());
+    expect(google.names()).toEqual(['Mine']);
+    vi.unstubAllGlobals();
+  });
+
+  it('an answer given long after signing in renews the sign-in quietly', async () => {
+    const here = await inConflict();
+    google.expired.add('token-1');
+    await here.do((drive) => drive.resolveConflict('keep-local'));
+    expect(google.prompts).toEqual(['consent', '']);
+    expect(google.names()).toEqual(['Mine']);
+    expect(here.drive.status).toBe('signed-in');
+  });
+});
