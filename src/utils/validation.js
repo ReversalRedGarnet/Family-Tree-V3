@@ -1,5 +1,6 @@
 import { wouldCreateCycle, generationOffset, isBirthLink } from './generations';
 import { getPersonDateWarnings, getParentChildAgeWarnings, parseYear } from './dates';
+import { linksOf } from './links';
 import { formatName, nameById } from './names';
 
 const unordered = (rel, x, y) =>
@@ -209,7 +210,7 @@ export function collectTreeWarnings(people, relationships) {
 
   // Each birth parent once, even if a file records the same link twice.
   const birthParentsOf = (id) => {
-    const links = Object.values(relationships).filter((rel) => rel.kind === 'parent' && rel.b === id && isBirthLink(rel));
+    const links = linksOf(id, relationships).filter((rel) => rel.kind === 'parent' && rel.b === id && isBirthLink(rel));
     return [...new Set(links.map((rel) => rel.a))].map((parentId) => people[parentId]).filter(Boolean);
   };
 

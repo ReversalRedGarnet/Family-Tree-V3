@@ -151,6 +151,7 @@ src/
     ErrorBoundary.jsx       Recovery screen if rendering crashes
   utils/
     constants.js            Genders, colours, relationship types, line styles, layout numbers, export templates
+    links.js                Everyone's links, looked up by person (built once per change to the links)
     generations.js          Generation rows, cycle checks, sibling-type inference, sibling merges
     validation.js           What's blocked, what's only a warning, duplicate detection
     layout.js               Card placement, collision handling, Tidy the layout

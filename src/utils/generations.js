@@ -13,6 +13,7 @@
 // start at row 0. Contradictions (someone who must be both above and below
 // themselves) can't be satisfied, so the people involved are flagged and the
 // first value assigned wins — rendering always proceeds.
+import { linksOf } from './links';
 
 function buildAdjacency(people, relationships) {
   const adj = new Map();
@@ -107,11 +108,10 @@ export function generationOffset(aId, bId, people, relationships) {
 export function ancestorsOf(personId, people, relationships) {
   const found = new Set();
   const stack = [personId];
-  const rels = Object.values(relationships);
 
   while (stack.length) {
     const current = stack.pop();
-    rels.forEach((rel) => {
+    linksOf(current, relationships).forEach((rel) => {
       if (rel.kind !== 'parent' || rel.b !== current) return;
       if (found.has(rel.a)) return;
       found.add(rel.a);
@@ -130,21 +130,21 @@ export function wouldCreateCycle(parentId, childId, people, relationships) {
 
 // The parents of a person, in insertion order.
 export function parentsOf(personId, relationships) {
-  return Object.values(relationships)
+  return linksOf(personId, relationships)
     .filter((rel) => rel.kind === 'parent' && rel.b === personId)
     .map((rel) => rel.a);
 }
 
 // The children of a person (as their parent), in insertion order.
 export function childrenOf(personId, relationships) {
-  return Object.values(relationships)
+  return linksOf(personId, relationships)
     .filter((rel) => rel.kind === 'parent' && rel.a === personId)
     .map((rel) => rel.b);
 }
 
 export function partnersOf(personId, relationships) {
-  return Object.values(relationships)
-    .filter((rel) => rel.kind === 'partner' && (rel.a === personId || rel.b === personId))
+  return linksOf(personId, relationships)
+    .filter((rel) => rel.kind === 'partner')
     .map((rel) => (rel.a === personId ? rel.b : rel.a));
 }
 
@@ -155,13 +155,8 @@ export function partnersOf(personId, relationships) {
 // auto-linking someone new, e.g. a child only gets both parents
 // auto-attached when there's exactly one of these.
 export function activePartnersOf(personId, relationships) {
-  return Object.values(relationships)
-    .filter(
-      (rel) =>
-        rel.kind === 'partner' &&
-        (rel.a === personId || rel.b === personId) &&
-        (!rel.status || rel.status === 'together')
-    )
+  return linksOf(personId, relationships)
+    .filter((rel) => rel.kind === 'partner' && (!rel.status || rel.status === 'together'))
     .map((rel) => (rel.a === personId ? rel.b : rel.a));
 }
 
@@ -224,8 +219,8 @@ export function isBirthLink(rel) {
 export function inferSiblingType(aId, bId, relationships) {
   if (!aId || !bId || aId === bId) return null;
 
-  const aParentRels = Object.values(relationships).filter((r) => r.kind === 'parent' && r.b === aId);
-  const bParentRels = Object.values(relationships).filter((r) => r.kind === 'parent' && r.b === bId);
+  const aParentRels = linksOf(aId, relationships).filter((r) => r.kind === 'parent' && r.b === aId);
+  const bParentRels = linksOf(bId, relationships).filter((r) => r.kind === 'parent' && r.b === bId);
   const aParents = aParentRels.map((r) => r.a);
   const bParents = bParentRels.map((r) => r.a);
   const shared = aParents.filter((id) => bParents.includes(id));
@@ -295,12 +290,11 @@ export function inferSiblingType(aId, bId, relationships) {
 export function siblingGroupOf(personId, relationships) {
   const found = new Set();
   const stack = [personId];
-  const rels = Object.values(relationships).filter((r) => r.kind === 'sibling');
 
   while (stack.length) {
     const current = stack.pop();
-    rels.forEach((rel) => {
-      if (rel.a !== current && rel.b !== current) return;
+    linksOf(current, relationships).forEach((rel) => {
+      if (rel.kind !== 'sibling') return;
       const other = rel.a === current ? rel.b : rel.a;
       if (other === personId || found.has(other)) return;
       found.add(other);
