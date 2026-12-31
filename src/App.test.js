@@ -93,6 +93,20 @@ describe('Escape with stacked dialogs (F7)', () => {
   });
 });
 
+describe('someone with only a last name (F13)', () => {
+  it('is called the same thing in the people list as in dialogs', () => {
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({ version: 1, people: { s: { ...P('s', '', 360), lastName: 'Solo' } }, relationships: {} })
+    );
+    render(h(App));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Solo' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Solo');
+    expect(document.body.textContent).not.toContain('Unnamed');
+  });
+});
+
 describe('the board click menu', () => {
   const menuItems = () => screen.queryAllByRole('menuitem').map((b) => b.textContent);
 

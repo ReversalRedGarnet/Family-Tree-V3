@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import Tooltip from './Tooltip';
 import Legend from './Legend';
-import { cardName } from '../utils/names';
+import { formatName } from '../utils/names';
 
 function Action({ label, detail, onClick, disabled, tone = 'quiet', children, collapsed, tight = false }) {
   const tones = {
@@ -228,7 +228,7 @@ export default function Sidebar({
     });
     return [...groups.entries()]
       .sort((a, b) => a[0] - b[0])
-      .map(([gen, list]) => [gen, list.sort((a, b) => cardName(a).localeCompare(cardName(b)))]);
+      .map(([gen, list]) => [gen, list.sort((a, b) => formatName(a).localeCompare(formatName(b)))]);
   }, [people, generation]);
 
   const personCount = Object.keys(people).length;
@@ -384,8 +384,8 @@ export default function Sidebar({
                         title="Tap to select · double-tap to edit · tap a second person to select both"
                         className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left text-sm"
                       >
-                        <span className="flex-1 truncate" title={cardName(person)}>
-                          {cardName(person)}
+                        <span className="flex-1 truncate" title={formatName(person)}>
+                          {formatName(person)}
                         </span>
                         {person.living === false && (
                           <span
@@ -402,7 +402,7 @@ export default function Sidebar({
                           const rect = e.currentTarget.getBoundingClientRect();
                           onPersonMenu(person.id, rect.right, rect.bottom);
                         }}
-                        aria-label={`Actions for ${cardName(person)}`}
+                        aria-label={`Actions for ${formatName(person)}`}
                         aria-haspopup="menu"
                         title="Add a parent, child, sibling, or delete"
                         className={`shrink-0 rounded-lg px-2 py-1.5 text-sm transition-colors ${

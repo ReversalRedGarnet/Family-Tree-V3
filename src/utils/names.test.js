@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardName, formatName, nameById } from './names';
+import { formatName, nameById } from './names';
 
 describe('names', () => {
   it('formatName joins what is there and falls back when nothing is', () => {
@@ -14,11 +14,5 @@ describe('names', () => {
     expect(nameById(people, 'a')).toBe('Ann');
     expect(nameById(people, 'b')).toBe('Unnamed');
     expect(nameById(people, 'gone')).toBe('Someone');
-  });
-
-  it('cardName shows "Unnamed" for a missing first name, as cards always have', () => {
-    expect(cardName({ firstName: 'Ann', lastName: 'Lee' })).toBe('Ann Lee');
-    expect(cardName({ lastName: 'Lee' })).toBe('Unnamed Lee');
-    expect(cardName({})).toBe('Unnamed');
   });
 });
