@@ -2,8 +2,12 @@ import { useEffect, useState } from 'react';
 import Modal from './Modal';
 import { EXPORT_THEMES } from '../utils/constants';
 
+// The words of the name, in any script, joined by dashes: a letter or digit,
+// then any more of them and their marks (accents, vowel signs). Everything
+// else is dropped, including characters a file name can't have.
 function slugify(name) {
-  const cleaned = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const words = name.toLowerCase().normalize('NFC').match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu);
+  const cleaned = words?.join('-');
   return cleaned ? `${cleaned}-family-tree` : 'family-tree';
 }
 

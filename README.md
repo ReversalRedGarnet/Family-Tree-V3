@@ -345,7 +345,8 @@ Sidebar **Export** → an optional name → **Look** → **Save PNG** or **Save
 PDF**. The footer reads `Family tree of {name} — {date}`, or
 `Family tree — {date}` without a name. A long name wraps onto more lines, and
 the picture gets taller if it needs to. **Export** is off while the board is
-empty, and the picture never shows who was selected.
+empty, and the picture never shows who was selected. The file is named after
+the name you give, in any script (`иванов-family-tree.png`).
 
 - **The whole tree is exported, whatever you're zoomed to**, at twice the
   board's size for sharpness.
