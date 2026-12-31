@@ -264,6 +264,40 @@ describe('Add a sibling', () => {
       ['parent', 'b', undefined],
     ]);
   });
+
+  // Kid's sibling Mel is already linked to Kid; Sib joins them both.
+  const link = (id, a, b, type) => ({ [id]: { id, kind: 'parent', a, b, type } });
+  it.each([
+    ['adopted, when they share adoptive parents', 'adopted', 'adopted',
+      { ...link('r1', 'a', 'k', 'adoptive'), ...link('r2', 'b', 'k', 'adoptive'), ...link('r3', 'a', 'm', 'adoptive'), ...link('r4', 'b', 'm', 'adoptive') }],
+    ['adopted, when only the newcomer’s side is adoptive', 'adopted', 'adopted',
+      { ...link('r1', 'a', 'k', 'adoptive'), ...link('r2', 'b', 'k', 'adoptive'), ...link('r3', 'a', 'm', 'birth'), ...link('r4', 'b', 'm', 'birth') }],
+    ['half, when they share one birth parent', 'half', 'half',
+      { ...link('r1', 'a', 'k', 'birth'), ...link('r2', 'b', 'k', 'birth'), ...link('r3', 'a', 'm', 'birth'), ...link('r4', 'c', 'm', 'birth') }],
+    ['full, when they share both birth parents', 'full', 'full',
+      { ...link('r1', 'a', 'k', 'birth'), ...link('r2', 'b', 'k', 'birth'), ...link('r3', 'a', 'm', 'birth'), ...link('r4', 'b', 'm', 'birth') }],
+    ['full, when no parents are on record', 'full', 'full', {}],
+  ])('links the newcomer to the rest of the sibling group as %s', (_, expected, kidAndMel, parents) => {
+    const people = {
+      ...family.people,
+      c: P('c', 'Cat', 764),
+      m: { ...P('m', 'Mel', 663), position: { x: 663, y: 330 } },
+    };
+    const relationships = { ...parents, s1: { id: 's1', kind: 'sibling', a: 'k', b: 'm', type: kidAndMel } };
+    window.localStorage.setItem(KEY, JSON.stringify({ version: 1, people, relationships }));
+    render(h(App));
+    act(() => canvas.props.onPersonContextMenu('k', 400, 300));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add a sibling' }));
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Sib' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' }).pop());
+
+    const saved = JSON.parse(window.localStorage.getItem(KEY));
+    const sib = Object.values(saved.people).find((p) => p.firstName === 'Sib');
+    const withMel = Object.values(saved.relationships).filter(
+      (r) => r.kind === 'sibling' && [r.a, r.b].includes(sib.id) && [r.a, r.b].includes('m')
+    );
+    expect(withMel.map((r) => r.type)).toEqual([expected]);
+  });
 });
 
 describe('when the browser refuses to save', () => {

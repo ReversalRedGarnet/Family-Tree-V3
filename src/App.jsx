@@ -451,11 +451,22 @@ export default function App() {
           // doesn't happen to share the exact same parents (e.g. a half
           // sibling) -- they'd end up with no relationship to the newcomer
           // at all. `relationships` here is the board as it stood before
-          // this person existed, which is exactly right: the newcomer truly
-          // has no other links yet, however `initial` above ends up
+          // this person existed: the newcomer has no other sibling links
+          // yet, however `initial` above ends up
           // representing the anchor pair.
-          const anchorType = inferSiblingType(pending.siblingId, id, relationships)?.type || 'full';
-          const { pairs, blocked } = planSiblingMerge(pending.siblingId, id, anchorType, relationships);
+          //
+          // The newcomer's own parent links do count, though: each sibling
+          // type is worked out from the parents both people have, and
+          // without these the newcomer has none, so every pair would come
+          // out "full", even in an adoptive family.
+          const known = { ...relationships };
+          if (parentLinks.length) {
+            initial.forEach(({ details, ...rel }, i) => {
+              known[`new-${i}`] = { ...rel, ...details };
+            });
+          }
+          const anchorType = inferSiblingType(pending.siblingId, id, known)?.type || 'full';
+          const { pairs, blocked } = planSiblingMerge(pending.siblingId, id, anchorType, known);
           // A brand-new person can't already contradict anyone, so this
           // never actually trips -- but planSiblingMerge now checks its own
           // explicit pair regardless of who's calling it, so honour that
