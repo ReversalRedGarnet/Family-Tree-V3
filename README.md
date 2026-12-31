@@ -626,9 +626,14 @@ controls.
   - After **Use Drive's version**, Undo brings back this device's tree, until
     you reload.
 - **Downloads are checked.** A downloaded tree goes through the same checks
-  as a local save: a file from a different app version is refused, and
-  broken records are skipped. **Keep this device** makes no such check: it
-  overwrites whatever is on Drive.
+  as a local save, and broken records are skipped.
+- **A newer version's file is left alone.** If the file on Drive was saved by
+  a different version of the app, it's neither loaded nor replaced, at
+  sign-in, by an upload or by **Keep this device**. Sync stops with a message
+  asking you to reload the page to get the newest version.
+- **Signing out** ends sync at once, whatever it was doing. An upload already
+  on its way may still reach Drive, but it doesn't sign you back in, and
+  nothing still downloading replaces your tree.
 - **Ongoing saves.** After that, every change is uploaded about 2.5 seconds
   after you stop editing. Nothing is uploaded while nothing changes. A
   failed upload is retried a few times with growing delays before an error is

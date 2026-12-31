@@ -15,6 +15,8 @@ export function installFakeGoogle() {
     prompts: [], // the `prompt` of each token request
     revoked: [],
     expired: new Set(), // tokens Drive no longer accepts
+    holdSignIn: false, // leave Google's window open until finishSignIn()
+    finishSignIn: () => {},
 
     // What another device, or another version of the app, would do.
     saveFromElsewhere(content, id = drive.file?.id) {
@@ -29,12 +31,12 @@ export function installFakeGoogle() {
     failNext(kind, { lands = false } = {}) {
       rules.push({ kind, lands, fail: true });
     },
-    // The next request of this kind is carried out, but not answered until
-    // the returned function is called.
-    holdNext(kind) {
+    // The next request of this kind is carried out, but not answered (or, with
+    // `fail`, not failed) until the returned function is called.
+    holdNext(kind, { fail = false } = {}) {
       let release;
       const held = new Promise((resolve) => (release = resolve));
-      rules.push({ kind, lands: true, held });
+      rules.push({ kind, lands: !fail, fail, held });
       return release;
     },
     uninstall() {

@@ -331,3 +331,138 @@ describe('answering the conflict question', () => {
     expect(here.drive.status).toBe('signed-in');
   });
 });
+
+describe('signing out stays signed out', () => {
+  const signOutDuring = async (here, release) => {
+    await here.do((drive) => drive.signOut());
+    await act(async () => release());
+    await wait(60000);
+  };
+  const expectSignedOut = (here) => {
+    expect(here.drive.status).toBe('signed-out');
+    expect(here.drive.errorMessage).toBe(null);
+    expect(here.drive.conflict).toBe(null);
+    expect(here.drive.canReconnect).toBe(false);
+    expect(here.drive.lastSyncedAt).toBe(null);
+    expect(flags()).toEqual({ signedIn: false, fileId: null, lastSyncedAt: null });
+  };
+
+  it.each([
+    ['finishes', {}],
+    ['fails', { fail: true }],
+  ])('when an upload on its way %s afterwards', async (_, how) => {
+    const here = device(treeOf('Ann'));
+    await here.signIn();
+    here.edit(treeOf('Ann', 'Bea'));
+    const release = google.holdNext('upload', how);
+    await settle();
+    expect(here.drive.status).toBe('syncing');
+    const before = google.requests.length;
+    await signOutDuring(here, release);
+    expectSignedOut(here);
+    expect(google.requests.length).toBe(before);
+  });
+
+  it('during the check before an upload, which then never starts', async () => {
+    const here = device(treeOf('Ann'));
+    await here.signIn();
+    here.edit(treeOf('Ann', 'Bea'));
+    const release = google.holdNext('find');
+    await settle();
+    await signOutDuring(here, release);
+    expectSignedOut(here);
+    expect(google.names()).toEqual(['Ann']);
+  });
+
+  it("while Drive's tree is downloading, which then isn't loaded", async () => {
+    google.saveFromElsewhere(treeOf('Drive'));
+    const here = device();
+    const release = google.holdNext('download');
+    act(() => void here.drive.signIn());
+    await wait(100);
+    await signOutDuring(here, release);
+    expectSignedOut(here);
+    expect(here.names()).toEqual([]);
+  });
+
+  it.each(['use-drive', 'keep-local'])('while the choice %s is being carried out', async (choice) => {
+    google.saveFromElsewhere(treeOf('Drive'));
+    const here = device(treeOf('Mine'));
+    await here.signIn();
+    const release = google.holdNext('download');
+    act(() => void here.drive.resolveConflict(choice));
+    await wait(100);
+    await signOutDuring(here, release);
+    expectSignedOut(here);
+    expect(here.names()).toEqual(['Mine']);
+    expect(google.names()).toEqual(['Drive']);
+  });
+
+  it("while Google's window is still open: finishing it there doesn't sign in", async () => {
+    const here = device(treeOf('Ann'));
+    google.holdSignIn = true;
+    act(() => void here.drive.signIn());
+    await wait(100);
+    await signOutDuring(here, () => google.finishSignIn());
+    expectSignedOut(here);
+    expect(google.requests).toEqual([]);
+    expect(google.revoked).toEqual(['token-1']);
+  });
+
+  it("an old upload finishing after signing in again doesn't disturb the new sign-in", async () => {
+    const here = device(treeOf('Ann'));
+    await here.signIn();
+    here.edit(treeOf('Ann', 'Bea'));
+    const release = google.holdNext('upload');
+    await settle();
+    await here.do((drive) => drive.signOut());
+    google.saveFromElsewhere(treeOf('Other'));
+    await here.signIn();
+    expect(here.drive.status).toBe('conflict');
+    await act(async () => release());
+    expect(here.drive.status).toBe('conflict');
+    expect(google.names()).toEqual(['Other']);
+  });
+});
+
+describe('a file from another version of the app is never replaced', () => {
+  const newer = JSON.stringify({ version: 2, people: { z: { fullName: 'Zed' } } });
+
+  it.each(['signIn', 'reconnect'])('%s refuses it, rather than offering Keep this device', async (how) => {
+    google.saveFromElsewhere(newer);
+    const here = device(treeOf('Mine'));
+    await here.do((drive) => drive[how]());
+    expect(here.drive.conflict).toBe(null);
+    expect(here.drive.status).toBe('error');
+    expect(here.drive.errorMessage).toMatch(/different version/);
+    expect(google.file.raw).toBe(newer);
+  });
+
+  it.each(['keep-local', 'use-drive'])('%s refuses it if it arrived while the question was open', async (choice) => {
+    google.saveFromElsewhere(treeOf('Drive'));
+    const here = device(treeOf('Mine'));
+    await here.signIn();
+    google.saveFromElsewhere(newer);
+    await here.do((drive) => drive.resolveConflict(choice));
+    expect(google.file.raw).toBe(newer);
+    expect(here.names()).toEqual(['Mine']);
+    expect(here.drive.status).toBe('error');
+    expect(here.drive.errorMessage).toMatch(/different version/);
+    // Trying the same thing again could only be refused again.
+    expect(here.drive.failedResolution).toBe(null);
+  });
+
+  it('an edit is not uploaded over it, and it is not tried again and again', async () => {
+    const here = device(treeOf('Ann'));
+    await here.signIn();
+    google.saveFromElsewhere(newer);
+    here.edit(treeOf('Ann', 'Bea'));
+    await settle();
+    expect(here.drive.status).toBe('error');
+    expect(here.drive.errorMessage).toMatch(/^The tree on Google Drive was saved by a different version/);
+    const before = google.requests.length;
+    await wait(60000);
+    expect(google.requests.length).toBe(before);
+    expect(google.file.raw).toBe(newer);
+  });
+});
