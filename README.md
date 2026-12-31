@@ -132,6 +132,7 @@ src/
     useConfirmQueue.js      Yes/no questions shown one at a time
     useToasts.js            Notification queue
     useMediaQuery.js        matchMedia wrapper (drawer on phones, rail on desktop)
+    useAutosave.js          Autosave to this browser, and several open tabs sharing one save
     useTreeCopies.js        Save a copy, Open a copy, and the backups kept in this browser
     useDriveSync.js         Optional Google Drive sync: sign-in, reconciliation, autosync
   components/
