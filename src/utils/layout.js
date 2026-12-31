@@ -26,6 +26,7 @@ import {
   DROP_CLEARANCE,
 } from './constants';
 import { computeGenerations, parentsOf, partnersOf, childrenOf, siblingGroupOf } from './generations';
+import { linksOf } from './links';
 
 export function rowY(gen) {
   return TOP_MARGIN + (Number.isFinite(gen) ? gen : 0) * ROW_HEIGHT;
@@ -150,8 +151,7 @@ export function placeUnpositioned(graph, ids) {
   });
 
   const relativesOf = (id) =>
-    Object.values(graph.relationships)
-      .filter((rel) => rel.a === id || rel.b === id)
+    linksOf(id, graph.relationships)
       .map((rel) => (rel.a === id ? rel.b : rel.a))
       .sort();
 

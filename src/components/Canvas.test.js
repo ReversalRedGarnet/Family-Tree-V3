@@ -665,3 +665,73 @@ describe('a touch the system cancels (19)', () => {
     expect(onSelectArmedChange).not.toHaveBeenCalled();
   });
 });
+
+describe('a card drag the system cancels', () => {
+  // Konva ends a cancelled drag with the same dragend a real drop gets; only
+  // the event behind it says which one it was.
+  function cardNode(x, y) {
+    const at = { x, y };
+    return {
+      at,
+      x: () => at.x,
+      y: () => at.y,
+      position: (p) => Object.assign(at, p),
+      getLayer: () => ({ batchDraw() {} }),
+      zIndex: () => 0,
+      moveTo() {},
+    };
+  }
+
+  function dragAnn(to, endType, overrides = {}) {
+    const props = propsFor(
+      { a: person('a', 'Ann', 100), b: person('b', 'Bea', 400), c: person('c', 'Cy', 700), d: person('d', 'Dee', 1000) },
+      { relationships: { r: { id: 'r', kind: 'partner', a: 'c', b: 'd' } }, ...overrides }
+    );
+    render(h(Board, props));
+    const card = groups.get(100);
+    const node = cardNode(100, 120);
+    act(() => card.onDragStart({ target: node, evt: { type: 'touchmove' } }));
+    node.position(to);
+    act(() => card.onDragMove({ target: node, evt: { type: 'touchmove' } }));
+    act(() => card.onDragEnd({ target: node, evt: { type: endType } }));
+    return { ...props, node };
+  }
+
+  const nothingHappened = ({ onMovePerson, onMoveMany, onDropOverlap, onDropOnConnector, node }) => {
+    expect(onMovePerson).not.toHaveBeenCalled();
+    expect(onMoveMany).not.toHaveBeenCalled();
+    expect(onDropOverlap).not.toHaveBeenCalled();
+    expect(onDropOnConnector).not.toHaveBeenCalled();
+    expect(node.at).toEqual({ x: 100, y: 120 });
+    expect(screen.queryByText(/^Dr(op|ag) /)).toBeNull(); // the touch-drag banner is gone
+  };
+
+  it('over empty board: the card goes back and nobody moves', () => {
+    nothingHappened(dragAnn({ x: 200, y: 400 }, 'touchcancel'));
+  });
+
+  it('over another card: no link question', () => {
+    nothingHappened(dragAnn({ x: 400, y: 120 }, 'touchcancel'));
+  });
+
+  it("over a couple's line: no adopt question", () => {
+    nothingHappened(dragAnn({ x: 850, y: 120 }, 'touchcancel'));
+  });
+
+  it('with several selected: none of them move', () => {
+    nothingHappened(dragAnn({ x: 200, y: 120 }, 'touchcancel', { selectedIds: ['a', 'b'] }));
+  });
+
+  it('lifting the finger still drops the card, in all four cases', () => {
+    expect(dragAnn({ x: 200, y: 400 }, 'touchend').onMovePerson).toHaveBeenCalledWith('a', 200);
+    cleanup();
+    expect(dragAnn({ x: 400, y: 120 }, 'touchend').onDropOverlap).toHaveBeenCalledWith('a', 'b');
+    cleanup();
+    expect(dragAnn({ x: 850, y: 120 }, 'touchend').onDropOnConnector).toHaveBeenCalledWith(['c', 'd'], 'a');
+    cleanup();
+    expect(dragAnn({ x: 200, y: 120 }, 'touchend', { selectedIds: ['a', 'b'] }).onMoveMany).toHaveBeenCalledWith({
+      a: { x: 200 },
+      b: { x: 500 },
+    });
+  });
+});

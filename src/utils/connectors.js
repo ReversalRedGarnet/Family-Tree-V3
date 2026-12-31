@@ -44,14 +44,16 @@ export function siblingStyleKey(rel) {
 const BRACKET_DEPTH = 16;
 const BRACKET_STEP = 12;
 
-function cardsBetween(aId, bId, positions) {
+// `cards` is Object.entries(positions), listed once by buildConnectors rather
+// than again for every couple.
+function cardsBetween(aId, bId, positions, cards) {
   const a = positions[aId];
   const b = positions[bId];
   if (!a || !b || Math.abs(a.y - b.y) > 1) return 0;
   const left = Math.min(a.x, b.x);
   const right = Math.max(a.x, b.x);
   let count = 0;
-  Object.entries(positions).forEach(([id, p]) => {
+  cards.forEach(([id, p]) => {
     if (id === aId || id === bId) return;
     if (Math.abs(p.y - a.y) < CARD_HEIGHT && p.x > left && p.x < right) count += 1;
   });
@@ -60,13 +62,13 @@ function cardsBetween(aId, bId, positions) {
 
 // The y of the bracket under two partners, or null when a straight line
 // between them is clear.
-export function partnerBracketY(aId, bId, positions) {
-  const between = cardsBetween(aId, bId, positions);
+function partnerBracketY(aId, bId, positions, cards) {
+  const between = cardsBetween(aId, bId, positions, cards);
   if (!between) return null;
   return positions[aId].y + HALF_H + BRACKET_DEPTH + BRACKET_STEP * (between - 1);
 }
 
-function parentConnectors(rels, positions) {
+function parentConnectors(rels, positions, cards) {
   const byChild = new Map();
   rels.forEach((rel) => {
     if (rel.kind !== 'parent') return;
@@ -96,7 +98,7 @@ function parentConnectors(rels, positions) {
     // Two parents joined by a bracket: the trunk hangs from the bracket,
     // not from the bottom of whoever happens to sit between them.
     const bracketY =
-      group.parentIds.length === 2 ? partnerBracketY(group.parentIds[0], group.parentIds[1], positions) : null;
+      group.parentIds.length === 2 ? partnerBracketY(group.parentIds[0], group.parentIds[1], positions, cards) : null;
     const anchorY = bracketY ?? Math.max(...parentPts.map((p) => p.y)) + HALF_H;
     const childTop = Math.min(...childPts.map((p) => p.y)) - HALF_H;
     const busY = Math.max(anchorY + 22, childTop - 26);
@@ -138,7 +140,7 @@ function parentConnectors(rels, positions) {
   return out;
 }
 
-function partnerConnectors(rels, positions) {
+function partnerConnectors(rels, positions, cards) {
   const out = [];
   rels.forEach((rel) => {
     if (rel.kind !== 'partner') return;
@@ -147,7 +149,7 @@ function partnerConnectors(rels, positions) {
     if (!a || !b) return;
 
     const style = LINE_STYLES[partnerStyleKey(rel)] || LINE_STYLES.partner;
-    const bracketY = partnerBracketY(rel.a, rel.b, positions);
+    const bracketY = partnerBracketY(rel.a, rel.b, positions, cards);
     const segments =
       bracketY === null
         ? [[a.x, a.y, b.x, b.y]]
@@ -239,9 +241,10 @@ function otherConnectors(rels, positions) {
 // they did when this was inline in RelationshipLines.
 export function buildConnectors(relationships, positions) {
   const rels = Object.values(relationships);
+  const cards = Object.entries(positions);
   return [
-    ...parentConnectors(rels, positions),
-    ...partnerConnectors(rels, positions),
+    ...parentConnectors(rels, positions, cards),
+    ...partnerConnectors(rels, positions, cards),
     ...siblingConnectors(rels, positions),
     ...otherConnectors(rels, positions),
   ];
