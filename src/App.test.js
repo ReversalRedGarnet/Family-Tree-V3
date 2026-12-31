@@ -140,3 +140,99 @@ describe('Select multiple', () => {
     expect(canvas.props.selectArmed).toBe(true);
   });
 });
+
+// The browser tells a tab about another tab's save with a `storage` event.
+describe('the same tree open in two tabs', () => {
+  const saved = () => JSON.parse(window.localStorage.getItem(KEY)).people;
+  const names = () => Object.values(saved()).map((p) => p.firstName).sort();
+  const onBoard = () => Object.values(canvas.props.people).map((p) => p.firstName).sort();
+  const question = 'This tree was changed in another tab';
+
+  const writeFromOtherTab = (people) =>
+    window.localStorage.setItem(KEY, JSON.stringify({ version: 1, people, relationships: {} }));
+  const announce = () => act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+  const withCy = () => ({ ...saved(), c: P('c', 'Cy', 764) });
+
+  function addPerson(firstName) {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' })[0]);
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: firstName } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' }).pop());
+  }
+
+  it("shows the other tab's save, so the next edit here keeps it", () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    announce();
+    expect(onBoard()).toEqual(['Ann', 'Bea', 'Cy']);
+
+    addPerson('Dee');
+    expect(dialogTitles()).toEqual([]);
+    expect(names()).toEqual(['Ann', 'Bea', 'Cy', 'Dee']);
+  });
+
+  it('does not write back what it just picked up', () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    const raw = window.localStorage.getItem(KEY);
+    announce();
+    expect(window.localStorage.getItem(KEY)).toBe(raw);
+  });
+
+  it('asks before saving over a change it was never told about', () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    addPerson('Dee');
+    expect(dialogTitles()).toEqual([question]);
+    expect(names()).toEqual(['Ann', 'Bea', 'Cy']);
+  });
+
+  it("dismissing the question takes the other tab's version; Undo brings this tab's back", () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    addPerson('Dee');
+    escape();
+    expect(dialogTitles()).toEqual([]);
+    expect(onBoard()).toEqual(['Ann', 'Bea', 'Cy']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(names()).toEqual(['Ann', 'Bea', 'Dee']);
+  });
+
+  it("keeping this tab's version saves it; Undo brings the other tab's back", () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    addPerson('Dee');
+    fireEvent.click(screen.getByRole('button', { name: "Keep this tab's" }));
+    expect(names()).toEqual(['Ann', 'Bea', 'Dee']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(names()).toEqual(['Ann', 'Bea', 'Cy']);
+  });
+
+  it('catches up when the tab is shown again, even if it missed the event', () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(onBoard()).toEqual(['Ann', 'Bea', 'Cy']);
+  });
+
+  it('closes the form of someone deleted in the other tab, and says so', () => {
+    render(h(App));
+    act(() => canvas.props.onEditPerson('b'));
+    expect(dialogTitles()).toEqual(['Edit person']);
+    writeFromOtherTab({ a: saved().a });
+    announce();
+    expect(dialogTitles()).toEqual([]);
+    expect(screen.getByText(/no longer on the board/)).toBeTruthy();
+  });
+
+  it("never overwrites another tab's save that this version can't read", () => {
+    render(h(App));
+    const newer = JSON.stringify({ version: 2, people: { z: {} } });
+    window.localStorage.setItem(KEY, newer);
+    announce();
+    addPerson('Dee');
+    expect(window.localStorage.getItem(KEY)).toBe(newer);
+    expect(screen.getByText(/Saving is paused in this tab/)).toBeTruthy();
+  });
+});

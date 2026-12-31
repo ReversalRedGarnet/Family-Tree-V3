@@ -132,7 +132,7 @@ function keptAside(status, raw) {
 
 // What's in this browser, and whether it can be used:
 //   { status: 'empty' }
-//   { status: 'ok', people, relationships, droppedCount }
+//   { status: 'ok', raw, people, relationships, droppedCount }
 //   { status: 'unreadable' | 'unsupported-version', raw, backupKey }
 // The last two never load anything: the board starts empty, the original
 // text is copied to `backupKey` (null if even that failed), and it's up to
@@ -156,7 +156,7 @@ export function loadGraph() {
   if (!isRecord(parsed)) return keptAside('unreadable', raw);
   if (parsed.version !== SAVE_VERSION) return keptAside('unsupported-version', raw);
 
-  return { status: 'ok', ...sanitizeGraph(parsed) };
+  return { status: 'ok', raw, ...sanitizeGraph(parsed) };
 }
 
 export function saveGraph(graph) {
@@ -185,7 +185,7 @@ export function clearSavedGraph() {
   }
 }
 
-// ---- Recovery (used by the error screen) ----
+// ---- The save as raw text ----
 
 // The saved text exactly as stored, readable or not — null if there's none.
 export function readRawSave() {

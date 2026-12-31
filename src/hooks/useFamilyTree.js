@@ -74,6 +74,9 @@ export function useFamilyTree() {
     const { status, raw, backupKey } = loadedRef.current;
     return status === 'unreadable' || status === 'unsupported-version' ? { status, raw, backupKey } : null;
   });
+  // The exact text this tab loaded, so App.jsx can tell when another tab has
+  // saved something else since.
+  const [loadedRaw] = useState(() => loadedRef.current.raw ?? null);
   const [selectedIds, setSelectedIds] = useState([]);
 
   const graph = history.present;
@@ -474,6 +477,7 @@ export function useFamilyTree() {
     relationships,
     loadRepairedCount,
     loadIssue,
+    loadedRaw,
     selectedIds,
     generation,
     conflicts,

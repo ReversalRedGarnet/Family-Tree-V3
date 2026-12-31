@@ -467,6 +467,11 @@ reloads when you come back. Nothing leaves the browser this way, and it's not
 a backup: clearing the board or this site's data erases it. Export to keep a
 copy that outlives this browser.
 
+- **The app is open in more than one tab.** The tabs share one save, and each
+  shows what the others save straight away (one Undo step). If two tabs both
+  have changes the other hasn't seen, the app asks which to keep instead of
+  overwriting; Undo in that tab brings back the other version until you close
+  or reload it.
 - **A save can't be read, or was written by a different version of the
   app.** The board starts empty, and the original save is never overwritten.
   It's copied to a backup in this browser first, and a message offers
