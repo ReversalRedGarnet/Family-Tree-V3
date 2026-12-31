@@ -1,0 +1,12 @@
+# Opens a pull request when an action used in .github/workflows has a newer
+# version, updating the pinned commit and the version comment beside it. All
+# of a week's updates share one pull request. Nothing merges by itself.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
