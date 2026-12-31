@@ -1034,11 +1034,13 @@ export default function App() {
 
       <main className="relative min-w-0 flex-1">
         {isMobile && !sidebarOpen && (
-          <Tooltip label="Open the panel" placement="bottom">
+          // The wrapper is what's positioned: left in the flow, it took up a
+          // line of its own and pushed the whole board down.
+          <Tooltip label="Open the panel" placement="bottom" className="absolute left-3 top-3 z-30">
             <button
               onClick={() => setSidebarOpen(true)}
               aria-label="Open the panel"
-              className="absolute left-3 top-3 z-30 flex h-11 items-center gap-2 rounded-xl border border-hairline bg-white/95 px-3.5 font-medium text-ink shadow-card backdrop-blur"
+              className="flex h-11 items-center gap-2 rounded-xl border border-hairline bg-white/95 px-3.5 font-medium text-ink shadow-card backdrop-blur"
             >
               <span aria-hidden="true">☰</span>
               <span className="text-sm">Menu</span>
