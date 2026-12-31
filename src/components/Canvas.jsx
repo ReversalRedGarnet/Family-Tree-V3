@@ -661,6 +661,25 @@ const Canvas = forwardRef(function Canvas(
     }
   }, [releaseHeldCard, clickOnBoard, finishBox]);
 
+  // The system took the touch away: a call came in, a system swipe began, the
+  // browser claimed the gesture. No touchend follows, so everything waiting
+  // for one stops here, and none of it counts as a tap or a finished box. A
+  // pan stays where it had got to. On the board's own element because Konva
+  // handles touchcancel itself and never passes it on.
+  const handleTouchCancel = useCallback(() => {
+    longPressRef.current.cancel();
+    if (boardTapRef.current?.mode === 'select') {
+      marqueeRectRef.current = null;
+      setMarqueeRect(null);
+    }
+    boardTapRef.current = null;
+    pinchRef.current = null;
+    releaseHeldCard();
+    const stage = stageRef.current;
+    if (panRef.current && stage) setView((v) => ({ ...v, x: stage.x(), y: stage.y() }));
+    panRef.current = null;
+  }, [releaseHeldCard]);
+
   // ---- Mouse: pan and selection box ----
   //
   // On empty board a primary-button drag pans and Shift + drag draws a
@@ -1315,6 +1334,7 @@ const Canvas = forwardRef(function Canvas(
       onBlur={handleBoardBlur}
       onContextMenu={handleBoardNativeMenu}
       onPointerDown={handleBoardPointerDown}
+      onTouchCancel={handleTouchCancel}
     >
       <p id="board-keys-help" className="sr-only">
         {BOARD_KEYS_HELP}

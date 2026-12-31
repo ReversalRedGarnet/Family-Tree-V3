@@ -3,7 +3,7 @@
 // Konva needs a real canvas, so react-konva is swapped for plain stand-ins
 // that record what each shape was rendered with. That's enough to check
 // which cards React re-renders, and to drive a card's drag handlers.
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement as h, forwardRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
@@ -43,6 +43,7 @@ vi.mock('react-konva', async () => {
 
 import Canvas from './Canvas';
 import { exportThemeFor } from '../utils/constants';
+import { LONG_PRESS_MS } from '../utils/longPress';
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
@@ -611,5 +612,56 @@ describe('what an exported picture shows (16)', () => {
     const title = shapes.find((s) => s.props.text === memo).props;
     expect(title.x).toBeGreaterThan(paper.x);
     expect(title.x + title.width).toBeLessThan(paper.x + paper.width);
+  });
+});
+
+describe('a touch the system cancels (19)', () => {
+  const boardTarget = { getStage() { return boardTarget; } };
+  const start = (x, y) => act(() => stage.props.onTouchStart({ target: boardTarget, evt: { touches: [{ clientX: x, clientY: y }] } }));
+  const move = (x, y) =>
+    act(() => stage.props.onTouchMove({ target: boardTarget, evt: { touches: [{ clientX: x, clientY: y }], preventDefault() {} } }));
+  // Dispatched in the page, on the drawing itself: Konva has no touchcancel
+  // event of its own to hang a handler on.
+  const cancelTouch = () => fireEvent.touchCancel(document.querySelector('[data-konva="Layer"]'));
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function setup(overrides = {}) {
+    const props = propsFor(
+      { a: person('a', 'Ann', 100) },
+      { onSelect: vi.fn(), onSelectMany: vi.fn(), onBoardClickMenu: vi.fn(), onCanvasContextMenu: vi.fn(), ...overrides }
+    );
+    render(h(Board, props));
+    return props;
+  }
+
+  it('never opens the long-press menu, and is not a tap either', () => {
+    const { onCanvasContextMenu, onBoardClickMenu } = setup();
+    start(500, 400);
+    cancelTouch();
+    act(() => vi.advanceTimersByTime(LONG_PRESS_MS * 2));
+    expect(onCanvasContextMenu).not.toHaveBeenCalled();
+    expect(onBoardClickMenu).not.toHaveBeenCalled();
+
+    // The next touch works as usual.
+    start(500, 400);
+    act(() => vi.advanceTimersByTime(LONG_PRESS_MS));
+    expect(onCanvasContextMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a half-drawn selection box without selecting anyone; the tool stays armed', () => {
+    const onSelectArmedChange = vi.fn();
+    const { onSelectMany } = setup({ selectArmed: true, onSelectArmedChange });
+    const box = () => shapes.filter((s) => s.props.stroke === '#0EA5B7' && s.props.dash);
+    start(10, 10);
+    move(400, 300);
+    expect(box().length).toBeGreaterThan(0);
+    shapes.length = 0;
+    cancelTouch();
+    expect(shapes.length).toBeGreaterThan(0); // the board was drawn again
+    expect(box()).toEqual([]);
+    expect(onSelectMany).not.toHaveBeenCalled();
+    expect(onSelectArmedChange).not.toHaveBeenCalled();
   });
 });
