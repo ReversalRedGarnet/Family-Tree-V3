@@ -127,6 +127,7 @@ src/
     useConfirmQueue.js      Yes/no questions shown one at a time
     useToasts.js            Notification queue
     useMediaQuery.js        matchMedia wrapper (drawer on phones, rail on desktop)
+    useTreeCopies.js        Save a copy, Open a copy, and the backups kept in this browser
     useDriveSync.js         Optional Google Drive sync: sign-in, reconciliation, autosync
   components/
     Canvas.jsx              Konva board: pan/zoom, drag to move or link, selection box
@@ -140,8 +141,10 @@ src/
     ExportModal.jsx         Name, Look, PNG/PDF
     ContextMenu.jsx         The menus: right-click, long-press, or a click on empty board
     ConfirmDialog.jsx       Yes/no question
+    OpenCopyDialog.jsx      "Open this copy?", before one replaces a tree
     Modal.jsx               Shared dialog shell; only the top dialog takes keys
     Tooltip.jsx             Hover/focus tooltip and the (i) hint button
+    SaveNotice.jsx          The "Not saved" notice, while autosave is failing or paused
     ToastStack.jsx          Notifications, in screen-reader live regions
     ErrorBoundary.jsx       Recovery screen if rendering crashes
   utils/
@@ -155,7 +158,7 @@ src/
     boardPointer.js         What a click or drag on empty board does (pan, select, menu)
     longPress.js            Long-press detection for touch screens
     history.js              Undo/redo stack (50 steps)
-    storage.js              localStorage save, load checks, backups of unreadable saves
+    storage.js              localStorage save, load checks, copies and backups
     dates.js                Year parsing and date warnings
     names.js                Display names
     id.js                   Ids (crypto.randomUUID with a fallback)
@@ -180,7 +183,8 @@ src/
     otherwise just to this person. Separated, divorced and widowed partners
     are never assumed.
   - **Add a sibling** links the newcomer to the same parents if any are on
-    record, otherwise as a plain sibling, and joins them to the person's
+    record, with the same kind of link to each (an adoptive parent stays
+    adoptive), otherwise as a plain sibling, and joins them to the person's
     whole sibling group.
 
 Only first name, last name, gender and living status are asked for up front;
@@ -282,6 +286,9 @@ several.
   the form and what you've typed in it stay. With a menu open, Escape closes
   just the menu; with **Select multiple** waiting for its drag, it cancels just
   that; with nothing open, it clears the selection.
+- Closing a person or link form with **Escape**, the **×** or a click outside
+  asks first if you've changed anything in it. **Cancel** closes it straight
+  away.
 - **Tab** stays inside the top dialog.
 - When a dialog closes, focus goes back to whatever opened it.
 - Fields that have an (i) hint are labelled for screen readers, with the hint
@@ -464,9 +471,38 @@ elsewhere or by an older version.
 
 The tree autosaves to this browser's `localStorage` after every change, and
 reloads when you come back. Nothing leaves the browser this way, and it's not
-a backup: clearing the board or this site's data erases it. Export to keep a
-copy that outlives this browser.
+a backup: clearing the board or this site's data erases it. Use **Save a
+copy** to keep one that outlives this browser.
 
+### Save a copy, Open a copy
+
+**Save a copy** downloads `family-tree-YYYY-MM-DD.json`, with everyone, their
+links and their positions. It's a plain text file and includes your notes, so
+anyone who has it can read them. **Open a copy** reads one back, on this device
+or another.
+
+- An opened file goes through the same checks as the browser's own save. A file
+  that can't be read, comes from a different version of the app, or has nobody
+  in it is refused with a reason, and nothing changes. Broken records are
+  skipped and counted.
+- If there's anyone on the board, the app asks before replacing them, and
+  offers **Save a copy first**. **Escape** keeps the tree you have.
+- Opening is one Undo step. The tree it replaced is also kept in this browser,
+  under **Backups in this browser** in the sidebar, where you can open,
+  download or delete it. Only the latest replaced tree is kept.
+- If the tree can't be backed up (storage full, say), it isn't replaced until
+  you've saved a copy of it as it is now.
+
+**Backups in this browser** also lists saves the app set aside itself (see
+below), to download or delete.
+
+### When something goes wrong
+
+- **The app is open in more than one tab.** The tabs share one save, and each
+  shows what the others save straight away (one Undo step). If two tabs both
+  have changes the other hasn't seen, the app asks which to keep instead of
+  overwriting; Undo in that tab brings back the other version until you close
+  or reload it.
 - **A save can't be read, or was written by a different version of the
   app.** The board starts empty, and the original save is never overwritten.
   It's copied to a backup in this browser first, and a message offers
@@ -475,8 +511,10 @@ copy that outlives this browser.
 - **A save is readable but has broken records** (a person who isn't an
   object, a link to someone missing). Those are skipped, and a message says
   so. The rest loads.
-- **Storage is unavailable or full.** One message per session says the tree
-  can't autosave; nothing else is interrupted.
+- **Storage is unavailable or full.** A **Not saved** notice stays on the board
+  until a save succeeds, with **Try again**; every further change tries again
+  too. Nothing else is interrupted. The same notice shows while autosave is
+  paused.
 - **Something on the board crashes.** A recovery screen replaces the blank
   page, with **Reload the page**. In case the saved tree itself is the cause,
   it also offers **Download a backup of my data** and **Start with an empty
@@ -553,7 +591,8 @@ controls.
 
 ## Deliberate simplifications
 
-- No GEDCOM, CSV or XML import, and no export besides PNG and PDF.
+- No GEDCOM, CSV or XML import, and no export besides PNG, PDF and the
+  app's own copy file.
 - A PDF is always a single A4 page, so a very large tree prints small.
 - Years only, as digits. No months, days or approximate dates.
 - **Add a child** links to the one current partner if there is exactly one.

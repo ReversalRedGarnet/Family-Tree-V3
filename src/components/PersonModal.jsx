@@ -110,6 +110,8 @@ export default function PersonModal({
   relationships = {},
   onSave,
   onCancel,
+  // Closing with unsaved changes, other than by Cancel, asks through this.
+  confirmDiscard = (discard) => discard(),
   onRequestDelete,
   onEditRelationship,
   onDeleteRelationship,
@@ -156,12 +158,20 @@ export default function PersonModal({
 
   const deceased = form.living === false;
 
+  // Escape, the × and a click outside are easy to do by accident.
+  const close = () => {
+    const start = filledFromRef.current?.values;
+    const changed = start && Object.keys(start).some((key) => form[key] !== start[key]);
+    if (changed) confirmDiscard(onCancel);
+    else onCancel();
+  };
+
   return (
     <Modal
       open={open}
       title={mode === 'edit' ? 'Edit person' : 'Add a person'}
       subtitle="Only name, gender and living status are needed — everything else is optional."
-      onClose={onCancel}
+      onClose={close}
       size="md"
     >
       <Zone eyebrow="Mandatory" first>

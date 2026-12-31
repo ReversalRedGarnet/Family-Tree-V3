@@ -140,3 +140,561 @@ describe('Select multiple', () => {
     expect(canvas.props.selectArmed).toBe(true);
   });
 });
+
+// The browser tells a tab about another tab's save with a `storage` event.
+describe('the same tree open in two tabs', () => {
+  const saved = () => JSON.parse(window.localStorage.getItem(KEY)).people;
+  const names = () => Object.values(saved()).map((p) => p.firstName).sort();
+  const onBoard = () => Object.values(canvas.props.people).map((p) => p.firstName).sort();
+  const question = 'This tree was changed in another tab';
+
+  const writeFromOtherTab = (people) =>
+    window.localStorage.setItem(KEY, JSON.stringify({ version: 1, people, relationships: {} }));
+  const announce = () => act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+  const withCy = () => ({ ...saved(), c: P('c', 'Cy', 764) });
+
+  function addPerson(firstName) {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' })[0]);
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: firstName } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' }).pop());
+  }
+
+  it("shows the other tab's save, so the next edit here keeps it", () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    announce();
+    expect(onBoard()).toEqual(['Ann', 'Bea', 'Cy']);
+
+    addPerson('Dee');
+    expect(dialogTitles()).toEqual([]);
+    expect(names()).toEqual(['Ann', 'Bea', 'Cy', 'Dee']);
+  });
+
+  it('does not write back what it just picked up', () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    const raw = window.localStorage.getItem(KEY);
+    announce();
+    expect(window.localStorage.getItem(KEY)).toBe(raw);
+  });
+
+  it('asks before saving over a change it was never told about', () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    addPerson('Dee');
+    expect(dialogTitles()).toEqual([question]);
+    expect(names()).toEqual(['Ann', 'Bea', 'Cy']);
+  });
+
+  it("dismissing the question takes the other tab's version; Undo brings this tab's back", () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    addPerson('Dee');
+    escape();
+    expect(dialogTitles()).toEqual([]);
+    expect(onBoard()).toEqual(['Ann', 'Bea', 'Cy']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(names()).toEqual(['Ann', 'Bea', 'Dee']);
+  });
+
+  it("keeping this tab's version saves it; Undo brings the other tab's back", () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    addPerson('Dee');
+    fireEvent.click(screen.getByRole('button', { name: "Keep this tab's" }));
+    expect(names()).toEqual(['Ann', 'Bea', 'Dee']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(names()).toEqual(['Ann', 'Bea', 'Cy']);
+  });
+
+  it('catches up when the tab is shown again, even if it missed the event', () => {
+    render(h(App));
+    writeFromOtherTab(withCy());
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(onBoard()).toEqual(['Ann', 'Bea', 'Cy']);
+  });
+
+  it('closes the form of someone deleted in the other tab, and says so', () => {
+    render(h(App));
+    act(() => canvas.props.onEditPerson('b'));
+    expect(dialogTitles()).toEqual(['Edit person']);
+    writeFromOtherTab({ a: saved().a });
+    announce();
+    expect(dialogTitles()).toEqual([]);
+    expect(screen.getByText(/no longer on the board/)).toBeTruthy();
+  });
+
+  it("never overwrites another tab's save that this version can't read", () => {
+    render(h(App));
+    const newer = JSON.stringify({ version: 2, people: { z: {} } });
+    window.localStorage.setItem(KEY, newer);
+    announce();
+    addPerson('Dee');
+    expect(window.localStorage.getItem(KEY)).toBe(newer);
+    expect(screen.getByText(/Saving is paused in this tab/)).toBeTruthy();
+  });
+});
+
+describe('Add a sibling', () => {
+  // Kid has one adoptive parent and one whose link predates the type field.
+  const family = {
+    version: 1,
+    people: { a: P('a', 'Ann', 360), b: P('b', 'Bea', 562), k: { ...P('k', 'Kid', 461), position: { x: 461, y: 330 } } },
+    relationships: {
+      r1: { id: 'r1', kind: 'parent', a: 'a', b: 'k', type: 'adoptive' },
+      r2: { id: 'r2', kind: 'parent', a: 'b', b: 'k' },
+    },
+  };
+
+  it("copies each parent link's own type, never turning an adoptive parent into a birth one", () => {
+    window.localStorage.setItem(KEY, JSON.stringify(family));
+    render(h(App));
+    act(() => canvas.props.onPersonContextMenu('k', 400, 300));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add a sibling' }));
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Sib' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' }).pop());
+
+    const { people, relationships } = JSON.parse(window.localStorage.getItem(KEY));
+    const sib = Object.values(people).find((p) => p.firstName === 'Sib');
+    const links = Object.values(relationships).filter((r) => r.b === sib.id);
+    expect(links.map((r) => [r.kind, r.a, r.type]).sort()).toEqual([
+      ['parent', 'a', 'adoptive'],
+      ['parent', 'b', undefined],
+    ]);
+  });
+
+  // Kid's sibling Mel is already linked to Kid; Sib joins them both.
+  const link = (id, a, b, type) => ({ [id]: { id, kind: 'parent', a, b, type } });
+  it.each([
+    ['adopted, when they share adoptive parents', 'adopted', 'adopted',
+      { ...link('r1', 'a', 'k', 'adoptive'), ...link('r2', 'b', 'k', 'adoptive'), ...link('r3', 'a', 'm', 'adoptive'), ...link('r4', 'b', 'm', 'adoptive') }],
+    ['adopted, when only the newcomer’s side is adoptive', 'adopted', 'adopted',
+      { ...link('r1', 'a', 'k', 'adoptive'), ...link('r2', 'b', 'k', 'adoptive'), ...link('r3', 'a', 'm', 'birth'), ...link('r4', 'b', 'm', 'birth') }],
+    ['half, when they share one birth parent', 'half', 'half',
+      { ...link('r1', 'a', 'k', 'birth'), ...link('r2', 'b', 'k', 'birth'), ...link('r3', 'a', 'm', 'birth'), ...link('r4', 'c', 'm', 'birth') }],
+    ['full, when they share both birth parents', 'full', 'full',
+      { ...link('r1', 'a', 'k', 'birth'), ...link('r2', 'b', 'k', 'birth'), ...link('r3', 'a', 'm', 'birth'), ...link('r4', 'b', 'm', 'birth') }],
+    ['full, when no parents are on record', 'full', 'full', {}],
+  ])('links the newcomer to the rest of the sibling group as %s', (_, expected, kidAndMel, parents) => {
+    const people = {
+      ...family.people,
+      c: P('c', 'Cat', 764),
+      m: { ...P('m', 'Mel', 663), position: { x: 663, y: 330 } },
+    };
+    const relationships = { ...parents, s1: { id: 's1', kind: 'sibling', a: 'k', b: 'm', type: kidAndMel } };
+    window.localStorage.setItem(KEY, JSON.stringify({ version: 1, people, relationships }));
+    render(h(App));
+    act(() => canvas.props.onPersonContextMenu('k', 400, 300));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add a sibling' }));
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Sib' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' }).pop());
+
+    const saved = JSON.parse(window.localStorage.getItem(KEY));
+    const sib = Object.values(saved.people).find((p) => p.firstName === 'Sib');
+    const withMel = Object.values(saved.relationships).filter(
+      (r) => r.kind === 'sibling' && [r.a, r.b].includes(sib.id) && [r.a, r.b].includes('m')
+    );
+    expect(withMel.map((r) => r.type)).toEqual([expected]);
+  });
+});
+
+describe('when the browser refuses to save', () => {
+  let full;
+  const names = () => Object.values(JSON.parse(window.localStorage.getItem(KEY)).people).map((p) => p.firstName);
+  const notice = () => screen.queryByText(/^Not saved/, { selector: 'strong' });
+
+  beforeEach(() => {
+    full = false;
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(...args) {
+      if (full) throw new DOMException('full', 'QuotaExceededError');
+      return real.apply(this, args);
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  function addPerson(firstName) {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' })[0]);
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: firstName } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' }).pop());
+  }
+
+  it('says "Not saved" for as long as it is true, and the panel stops claiming otherwise', () => {
+    vi.useFakeTimers();
+    render(h(App));
+    expect(notice()).toBe(null);
+    expect(screen.getByText(/Saved automatically/)).toBeTruthy();
+
+    full = true;
+    addPerson('Dee');
+    act(() => void vi.advanceTimersByTime(60000));
+    expect(notice()).toBeTruthy();
+    expect(screen.queryByText(/Saved automatically/)).toBe(null);
+  });
+
+  it('still says so with the panel collapsed', () => {
+    render(h(App));
+    full = true;
+    addPerson('Dee');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse the panel' }));
+    expect(notice()).toBeTruthy();
+  });
+
+  it('goes away once a later change saves', () => {
+    render(h(App));
+    full = true;
+    addPerson('Dee');
+    full = false;
+    addPerson('Eve');
+    expect(notice()).toBe(null);
+    expect(names()).toEqual(['Ann', 'Bea', 'Dee', 'Eve']);
+  });
+
+  it('Try again saves without needing another change, and stays if it fails again', () => {
+    render(h(App));
+    full = true;
+    addPerson('Dee');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(notice()).toBeTruthy();
+
+    full = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(notice()).toBe(null);
+    expect(names()).toEqual(['Ann', 'Bea', 'Dee']);
+  });
+
+  it('says so too while autosave is paused to protect an unreadable save', () => {
+    window.localStorage.setItem(KEY, '{"version":1,"people":');
+    full = true; // no room for the backup copy, so autosave pauses
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }));
+    render(h(App));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(notice()).toBeTruthy();
+
+    // The way out is still there after the message is dismissed.
+    full = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Download the old copy' }));
+    expect(notice()).toBe(null);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('closing a form with unsaved changes', () => {
+  const question = 'Discard your changes?';
+  const firstName = () => screen.getByLabelText('First name');
+  const backdropOf = (title) => screen.getByRole('dialog', { name: title }).parentElement;
+  const openAdd = () => fireEvent.click(screen.getAllByRole('button', { name: 'Add person' })[0]);
+
+  it.each([
+    ['a click outside', () => fireEvent.mouseDown(backdropOf('Add a person'))],
+    ['Escape', escape],
+    ['the × button', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
+  ])('%s asks first, and Keep editing loses nothing', (_, close) => {
+    render(h(App));
+    openAdd();
+    fireEvent.change(firstName(), { target: { value: 'Dee' } });
+    close();
+    expect(dialogTitles()).toEqual(['Add a person', question]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(dialogTitles()).toEqual(['Add a person']);
+    expect(firstName().value).toBe('Dee');
+  });
+
+  it("a click outside doesn't take focus from the question it opens", () => {
+    render(h(App));
+    openAdd();
+    fireEvent.change(firstName(), { target: { value: 'Dee' } });
+    // fireEvent returns false when the default (moving focus to the page) is prevented.
+    expect(fireEvent.mouseDown(backdropOf('Add a person'))).toBe(false);
+    expect(document.activeElement.textContent).toBe('Keep editing');
+  });
+
+  it('Escape on the question itself keeps the form', () => {
+    render(h(App));
+    openAdd();
+    fireEvent.change(firstName(), { target: { value: 'Dee' } });
+    escape();
+    escape();
+    expect(dialogTitles()).toEqual(['Add a person']);
+    expect(firstName().value).toBe('Dee');
+  });
+
+  it('Discard closes the form and saves nothing', () => {
+    render(h(App));
+    act(() => canvas.props.onEditPerson('a'));
+    fireEvent.change(firstName(), { target: { value: 'Anna' } });
+    escape();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(dialogTitles()).toEqual([]);
+    expect(canvas.props.people.a.firstName).toBe('Ann');
+  });
+
+  it("doesn't ask when nothing changed, or when a change was put back", () => {
+    render(h(App));
+    openAdd();
+    escape();
+    expect(dialogTitles()).toEqual([]);
+
+    act(() => canvas.props.onEditPerson('a'));
+    fireEvent.change(firstName(), { target: { value: 'Anna' } });
+    fireEvent.change(firstName(), { target: { value: 'Ann' } });
+    escape();
+    expect(dialogTitles()).toEqual([]);
+  });
+
+  it("doesn't ask on Cancel, which already says it", () => {
+    render(h(App));
+    openAdd();
+    fireEvent.change(firstName(), { target: { value: 'Dee' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(dialogTitles()).toEqual([]);
+  });
+
+  it('the link dialog counts Swap as a change, and swapping back as none', () => {
+    render(h(App));
+    openLinkDialog();
+    fireEvent.click(screen.getByRole('radio', { name: /Parent and child/ }));
+    escape();
+    expect(dialogTitles()).toContain(question);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        version: 1,
+        people: { a: P('a', 'Ann', 360), b: P('b', 'Bea', 562) },
+        relationships: { r: { id: 'r', kind: 'parent', a: 'a', b: 'b', type: 'step' } },
+      })
+    );
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+    act(() => canvas.props.onDropOverlap('a', 'b'));
+    fireEvent.click(screen.getByRole('radio', { name: /Parent and child/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Swap' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Partners/ }));
+    escape();
+    expect(dialogTitles()).toContain(question);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Parent and child/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Swap' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Partners/ }));
+    escape();
+    expect(dialogTitles()).toEqual([]);
+  });
+
+  it('the link dialog asks too', () => {
+    render(h(App));
+    openLinkDialog();
+    fireEvent.change(screen.getByLabelText('Year started'), { target: { value: '1998' } });
+    escape();
+    expect(dialogTitles()).toEqual(['How are they related?', question]);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Year started').value).toBe('1998');
+    escape();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(dialogTitles()).toEqual([]);
+  });
+});
+
+describe('Save a copy and Open a copy', () => {
+  const REPLACED = 'family-tree/graph/v1/replaced';
+  const question = 'Open this copy?';
+  let downloads;
+  let refuse; // storage keys the browser refuses to write
+
+  beforeEach(() => {
+    downloads = [];
+    refuse = () => false;
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: (blob) => downloads.push({ blob }) && 'blob:x', revokeObjectURL: () => {} })
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+      downloads[downloads.length - 1].name = this.download;
+    });
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(key, value) {
+      if (refuse(key)) throw new DOMException('full', 'QuotaExceededError');
+      return real.call(this, key, value);
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const button = (name) => screen.getByRole('button', { name });
+  const onBoard = () => Object.values(canvas.props.people).map((p) => p.firstName).sort();
+  const namesIn = (raw) => Object.values(JSON.parse(raw).people).map((p) => p.firstName).sort();
+  const savedNames = () => namesIn(window.localStorage.getItem(KEY));
+  const copyOf = (people, relationships = {}) => JSON.stringify({ version: 1, people, relationships });
+  const oneCy = copyOf({ c: P('c', 'Cy', 360) });
+
+  async function openFile(text) {
+    const input = document.querySelector('input[type="file"]');
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [new File([text], 'copy.json', { type: 'application/json' })] } });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  }
+
+  it('Save a copy downloads the whole tree, and that file opens again as it was', async () => {
+    render(h(App));
+    fireEvent.click(button('Save a copy'));
+    expect(downloads[0].name).toMatch(/^family-tree-\d{4}-\d\d-\d\d\.json$/);
+    const before = canvas.props.people;
+    const text = await downloads[0].blob.text();
+
+    fireEvent.click(button('Clear the board'));
+    fireEvent.click(button('Clear board'));
+    expect(onBoard()).toEqual([]);
+    await openFile(text);
+    // Nothing on the board to lose, so nothing to ask.
+    expect(dialogTitles()).toEqual([]);
+    expect(canvas.props.people).toEqual(before);
+  });
+
+  it('asks before replacing a tree; Escape keeps it', async () => {
+    render(h(App));
+    await openFile(oneCy);
+    expect(dialogTitles()).toEqual([question]);
+    expect(screen.getByRole('dialog').textContent).toMatch(/1 person and 0 links.*2 people/);
+    expect(onBoard()).toEqual(['Ann', 'Bea']);
+
+    escape();
+    expect(dialogTitles()).toEqual([]);
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+    expect(window.localStorage.getItem(REPLACED)).toBe(null);
+  });
+
+  it('opening is one undo step, and keeps the replaced tree as a backup', async () => {
+    render(h(App));
+    await openFile(oneCy);
+    fireEvent.click(button('Open the copy'));
+    expect(dialogTitles()).toEqual([]);
+    expect(savedNames()).toEqual(['Cy']);
+    expect(namesIn(window.localStorage.getItem(REPLACED))).toEqual(['Ann', 'Bea']);
+
+    fireEvent.click(button('Undo'));
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+  });
+
+  it('the replaced tree can be opened again after a reload, with the same question', async () => {
+    const { unmount } = render(h(App));
+    await openFile(oneCy);
+    fireEvent.click(button('Open the copy'));
+    unmount();
+    render(h(App));
+    expect(onBoard()).toEqual(['Cy']);
+
+    fireEvent.click(button(/^Open the tree you replaced/));
+    expect(dialogTitles()).toEqual([question]);
+    fireEvent.click(button('Open the copy'));
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+    // Only the latest is kept.
+    expect(namesIn(window.localStorage.getItem(REPLACED))).toEqual(['Cy']);
+  });
+
+  it.each([
+    ['not JSON', 'hello', /couldn't be read/],
+    ['JSON that is not a tree', '[1,2]', /couldn't be read/],
+    ['another app version', '{"version":2,"people":{"z":{}}}', /different version/],
+    ['no people', '{"version":1,"people":{},"relationships":{}}', /no people/],
+  ])('refuses %s and says why, changing nothing', async (_, text, reason) => {
+    render(h(App));
+    const before = window.localStorage.getItem(KEY);
+    await openFile(text);
+    expect(dialogTitles()).toEqual([]);
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(onBoard()).toEqual(['Ann', 'Bea']);
+    expect(window.localStorage.getItem(KEY)).toBe(before);
+  });
+
+  it('counts the broken records it will skip', async () => {
+    render(h(App));
+    await openFile(copyOf({ c: P('c', 'Cy', 360), d: null }, { r: { kind: 'partner', a: 'c', b: 'constructor' } }));
+    expect(screen.getByRole('dialog').textContent).toMatch(/2 broken records/);
+    fireEvent.click(button('Open the copy'));
+    expect(onBoard()).toEqual(['Cy']);
+    expect(canvas.props.relationships).toEqual({});
+  });
+
+  it('Save a copy first downloads the current tree and leaves the question open', async () => {
+    render(h(App));
+    await openFile(oneCy);
+    fireEvent.click(button('Save a copy first'));
+    expect(namesIn(await downloads[0].blob.text())).toEqual(['Ann', 'Bea']);
+    expect(dialogTitles()).toEqual([question]);
+    expect(onBoard()).toEqual(['Ann', 'Bea']);
+  });
+
+  it("won't replace a tree it can't back up until a copy has been downloaded", async () => {
+    render(h(App));
+    refuse = (key) => key === REPLACED;
+    await openFile(oneCy);
+    fireEvent.click(button('Open the copy'));
+
+    expect(dialogTitles()).toEqual([question]);
+    expect(screen.getByText(/couldn't be backed up/)).toBeTruthy();
+    expect(button('Open the copy').disabled).toBe(true);
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+
+    fireEvent.click(button('Save a copy first'));
+    expect(downloads).toHaveLength(1);
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+    fireEvent.click(button('Open the copy'));
+    expect(savedNames()).toEqual(['Cy']);
+  });
+
+  it('a downloaded copy only counts for the tree it was made from', async () => {
+    render(h(App));
+    refuse = (key) => key === REPLACED;
+    await openFile(oneCy);
+    fireEvent.click(button('Save a copy first'));
+    // Another tab adds Eve while the question is open.
+    window.localStorage.setItem(KEY, copyOf({ a: P('a', 'Ann', 360), b: P('b', 'Bea', 562), e: P('e', 'Eve', 764) }));
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+    fireEvent.click(button('Open the copy'));
+    expect(onBoard()).toEqual(['Ann', 'Bea', 'Eve']);
+    expect(button('Open the copy').disabled).toBe(true);
+  });
+
+  it('Delete and Undo keys do nothing to the board behind the question', async () => {
+    render(h(App));
+    fireEvent.click(screen.getByRole('button', { name: /^Ann Lee/ }));
+    await openFile(oneCy);
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(dialogTitles()).toEqual([question]);
+  });
+
+  it("asks which to keep when another tab saved something this one hasn't seen", async () => {
+    render(h(App));
+    window.localStorage.setItem(KEY, copyOf({ z: P('z', 'Zed', 360) }));
+    await openFile(oneCy);
+    fireEvent.click(button('Open the copy'));
+    expect(dialogTitles()).toEqual(['This tree was changed in another tab']);
+    expect(savedNames()).toEqual(['Zed']);
+    fireEvent.click(button("Keep this tab's"));
+    expect(savedNames()).toEqual(['Cy']);
+  });
+
+  it('lists a save that was kept aside, to download or delete but not open', async () => {
+    window.localStorage.setItem(KEY, '{"version":1,"people":');
+    render(h(App));
+    expect(screen.queryByRole('button', { name: /^Open the/ })).toBe(null);
+    fireEvent.click(button(/^Download the older save/));
+    expect(await downloads[0].blob.text()).toBe('{"version":1,"people":');
+
+    const kept = () => Object.keys(window.localStorage).filter((k) => k.includes('/backup-'));
+    fireEvent.click(button(/^Delete the older save/));
+    expect(kept()).toHaveLength(1);
+    fireEvent.click(button('Delete backup'));
+    expect(kept()).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /older save/ })).toBe(null);
+  });
+});

@@ -7,6 +7,8 @@ import ExportModal from './components/ExportModal';
 import ContextMenu from './components/ContextMenu';
 import ConfirmDialog from './components/ConfirmDialog';
 import { openModalCount } from './components/Modal';
+import OpenCopyDialog from './components/OpenCopyDialog';
+import SaveNotice from './components/SaveNotice';
 import ToastStack from './components/ToastStack';
 import Tooltip from './components/Tooltip';
 import { useFamilyTree } from './hooks/useFamilyTree';
@@ -14,6 +16,7 @@ import { useToasts } from './hooks/useToasts';
 import { useConfirmQueue } from './hooks/useConfirmQueue';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { useDriveSync } from './hooks/useDriveSync';
+import { useTreeCopies } from './hooks/useTreeCopies';
 import {
   validateRelationship,
   describeDeleteImpact,
@@ -21,7 +24,6 @@ import {
   findDuplicatePerson,
 } from './utils/validation';
 import {
-  parentsOf,
   activePartnersOf,
   planSiblingMerge,
   inferSiblingType,
@@ -29,7 +31,7 @@ import {
   partnerChildLinksToWrite,
 } from './utils/generations';
 import { exportAsPng, exportAsPdf } from './utils/exportTree';
-import { saveGraph, downloadRawSave } from './utils/storage';
+import { loadGraph, readRawSave, saveGraph, downloadRawSave } from './utils/storage';
 import { formatName, nameById } from './utils/names';
 import { MOBILE_BREAKPOINT, exportThemeFor } from './utils/constants';
 
@@ -139,7 +141,14 @@ export default function App() {
   // key, and if even that copy failed, autosave stays paused until the
   // person has downloaded it.
   const { loadIssue } = tree;
-  const [saveBlocked, setSaveBlocked] = useState(() => Boolean(loadIssue && !loadIssue.backupKey));
+  // Why autosave is paused: 'old-copy' (that download hasn't happened yet),
+  // 'other-tab' (see takeOtherTabsSave), or null when it isn't.
+  const [saveBlocked, setSaveBlocked] = useState(() => (loadIssue && !loadIssue.backupKey ? 'old-copy' : null));
+  const [saveFailed, setSaveFailed] = useState(false);
+  const downloadOldCopy = useCallback(() => {
+    downloadRawSave(loadIssue.raw);
+    setSaveBlocked((why) => (why === 'old-copy' ? null : why));
+  }, [loadIssue]);
   useEffect(() => {
     if (!loadIssue) return;
     const what =
@@ -151,10 +160,7 @@ export default function App() {
       : " Autosave is paused until you download your saved copy, so it isn't overwritten.";
     pushToast(`${what}${next}`, 'warning', 0, {
       label: 'Download it',
-      onClick: () => {
-        downloadRawSave(loadIssue.raw);
-        setSaveBlocked(false);
-      },
+      onClick: downloadOldCopy,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -162,10 +168,110 @@ export default function App() {
   // Persisted to this browser only — no account, no sync elsewhere. Runs on
   // every structural change (add, delete, link, drag-end, etc.), not on
   // every keystroke, since those only touch the open form's local state
-  // until Save is pressed. Warns once per session rather than on every
-  // failed write, so a full/disabled storage doesn't spam toasts.
-  const warnedAboutSaveRef = useRef(false);
+  // until Save is pressed. While saving fails, SaveNotice stays on screen
+  // until one succeeds.
+  //
+  // Every tab of this app shares the one save, so nothing is written without
+  // first checking that the save is still the one this tab last read or
+  // wrote. If another tab has saved since, this tab takes that version when
+  // it has nothing unsaved of its own, and asks when it does.
   const initialGraphRef = useRef({ people, relationships });
+  const graphRef = useRef(null);
+  graphRef.current = { people, relationships };
+  const knownRawRef = useRef(tree.loadedRaw); // the save's text, as this tab last saw it
+  const savedGraphRef = useRef(initialGraphRef.current); // the board that text stands for
+  const askingAboutTabRef = useRef(false);
+  const [saveRequest, setSaveRequest] = useState(0); // bumped to save an unchanged board
+  const retrySave = useCallback(() => setSaveRequest((n) => n + 1), []);
+  const { replaceGraph } = tree;
+
+  const takeOtherTabsSave = useCallback(() => {
+    const loaded = loadGraph();
+    if (loaded.status === 'empty') return;
+    knownRawRef.current = loaded.raw;
+    if (loaded.status !== 'ok') {
+      // Written by a newer version of the app, most likely. Saving from here
+      // would destroy it.
+      setSaveBlocked('other-tab');
+      pushToast(
+        "Another tab saved this tree in a form this one can't read. Saving is paused in this tab — reload it to catch up.",
+        'warning',
+        0
+      );
+      return;
+    }
+    savedGraphRef.current = { people: loaded.people, relationships: loaded.relationships };
+    // One undo step, so Undo can always bring back what was here.
+    replaceGraph(loaded);
+    setSaveBlocked(null);
+    setSaveFailed(false);
+  }, [replaceGraph, pushToast]);
+
+  // Returns true if another tab has saved since, in which case it has been
+  // dealt with (or asked about) and this tab must not save over it.
+  const checkOtherTabs = useCallback(() => {
+    if (askingAboutTabRef.current) return true;
+    const raw = readRawSave();
+    if (raw === null || raw === knownRawRef.current) return false;
+
+    const now = graphRef.current;
+    const saved = savedGraphRef.current;
+    if (now.people === saved.people && now.relationships === saved.relationships) {
+      takeOtherTabsSave();
+      return true;
+    }
+
+    askingAboutTabRef.current = true;
+    askConfirm({
+      title: 'This tree was changed in another tab',
+      message:
+        'Another tab saved its own changes, and this tab has changes that version doesn’t. Only one can be kept.\n\nUndo in this tab brings back the one you didn’t pick, until you close or reload it.',
+      confirmLabel: "Keep this tab's",
+      cancelLabel: "Use the other tab's",
+      onConfirm: () => {
+        askingAboutTabRef.current = false;
+        const mine = graphRef.current;
+        const theirs = loadGraph();
+        // Theirs goes into the undo history before it's saved over.
+        if (theirs.status === 'ok') {
+          replaceGraph(theirs);
+          replaceGraph(mine);
+        }
+        knownRawRef.current = readRawSave();
+        setSaveBlocked(null);
+        retrySave();
+      },
+      onCancel: () => {
+        askingAboutTabRef.current = false;
+        takeOtherTabsSave();
+      },
+    });
+    return true;
+  }, [askConfirm, replaceGraph, retrySave, takeOtherTabsSave]);
+
+  // `storage` fires in every tab except the one that saved. A tab the browser
+  // had put to sleep can miss it, so becoming visible checks as well.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkOtherTabs();
+    };
+    window.addEventListener('storage', checkOtherTabs);
+    window.addEventListener('pageshow', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('storage', checkOtherTabs);
+      window.removeEventListener('pageshow', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [checkOtherTabs]);
+
+  // Another tab can delete the person whose form is open here.
+  useEffect(() => {
+    if (!personModal.editingId || people[personModal.editingId]) return;
+    setPersonModal(CLOSED_PERSON);
+    pushToast('The person you were editing is no longer on the board, so the form was closed.', 'warning', 6000);
+  }, [people, personModal.editingId, pushToast]);
+
   useEffect(() => {
     if (saveBlocked) return;
     // After an unusable load, the empty starting board isn't worth writing
@@ -173,19 +279,47 @@ export default function App() {
     const untouched =
       people === initialGraphRef.current.people && relationships === initialGraphRef.current.relationships;
     if (loadIssue && untouched) return;
+    if (checkOtherTabs()) return;
+    // Just picked up from another tab: writing it back would only make that
+    // tab pick it up again.
+    const saved = savedGraphRef.current;
+    if (!untouched && people === saved.people && relationships === saved.relationships) return;
     const ok = saveGraph({ people, relationships });
-    if (!ok && !warnedAboutSaveRef.current && (Object.keys(people).length || Object.keys(relationships).length)) {
-      warnedAboutSaveRef.current = true;
-      pushToast(
-        "This browser won't let the tree autosave — export before closing the tab to be safe.",
-        'warning',
-        6000
-      );
+    if (ok) {
+      knownRawRef.current = readRawSave();
+      savedGraphRef.current = { people, relationships };
     }
-  }, [people, relationships, pushToast, loadIssue, saveBlocked]);
+    // An empty board has nothing to lose.
+    setSaveFailed(!ok && Object.keys(people).length > 0);
+  }, [people, relationships, loadIssue, saveBlocked, saveRequest, checkOtherTabs]);
+
+  const copies = useTreeCopies({
+    graphRef,
+    replaceGraph,
+    pushToast,
+    askConfirm,
+    saveBlocked,
+    // Deleting a backup may have made room for a save that was failing.
+    onRoomFreed: retrySave,
+  });
+  const fileInputRef = useRef(null);
 
   const closeMenu = useCallback(() => setContextMenu(CLOSED_MENU), []);
   const nameOf = useCallback((id) => nameById(people, id), [people]);
+
+  // The form stays open behind the question, so backing out loses nothing.
+  const confirmDiscard = useCallback(
+    (discard) =>
+      askConfirm({
+        title: 'Discard your changes?',
+        message: "What you've entered in this form hasn't been saved.",
+        danger: true,
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep editing',
+        onConfirm: discard,
+      }),
+    [askConfirm]
+  );
 
   // ---------- People ----------
 
@@ -292,13 +426,22 @@ export default function App() {
         // Directly above the child.
         opts = { anchorIds: [pending.childId] };
       } else if (pending.kind === 'sibling' && pending.siblingId) {
-        const shared = parentsOf(pending.siblingId, relationships);
+        const parentLinks = Object.values(relationships).filter(
+          (rel) => rel.kind === 'parent' && rel.b === pending.siblingId
+        );
         buildLinks = (id) => {
           // The anchor's own link to the newcomer: parent links to their
           // shared parents when the anchor has any on record (the stronger,
-          // more informative fact), otherwise a plain sibling link.
-          const initial = shared.length
-            ? shared.map((parentId) => ({ kind: 'parent', a: parentId, b: id }))
+          // more informative fact), otherwise a plain sibling link. Each
+          // parent link keeps its own kind: with no type it would read as a
+          // birth parent, which an adoptive or step parent is not.
+          const initial = parentLinks.length
+            ? parentLinks.map((rel) => ({
+                kind: 'parent',
+                a: rel.a,
+                b: id,
+                details: rel.type ? { type: rel.type } : {},
+              }))
             : [{ kind: 'sibling', a: pending.siblingId, b: id }];
 
           // Same transitive guarantee "Link two people" already gets from
@@ -308,11 +451,22 @@ export default function App() {
           // doesn't happen to share the exact same parents (e.g. a half
           // sibling) -- they'd end up with no relationship to the newcomer
           // at all. `relationships` here is the board as it stood before
-          // this person existed, which is exactly right: the newcomer truly
-          // has no other links yet, however `initial` above ends up
+          // this person existed: the newcomer has no other sibling links
+          // yet, however `initial` above ends up
           // representing the anchor pair.
-          const anchorType = inferSiblingType(pending.siblingId, id, relationships)?.type || 'full';
-          const { pairs, blocked } = planSiblingMerge(pending.siblingId, id, anchorType, relationships);
+          //
+          // The newcomer's own parent links do count, though: each sibling
+          // type is worked out from the parents both people have, and
+          // without these the newcomer has none, so every pair would come
+          // out "full", even in an adoptive family.
+          const known = { ...relationships };
+          if (parentLinks.length) {
+            initial.forEach(({ details, ...rel }, i) => {
+              known[`new-${i}`] = { ...rel, ...details };
+            });
+          }
+          const anchorType = inferSiblingType(pending.siblingId, id, known)?.type || 'full';
+          const { pairs, blocked } = planSiblingMerge(pending.siblingId, id, anchorType, known);
           // A brand-new person can't already contradict anyone, so this
           // never actually trips -- but planSiblingMerge now checks its own
           // explicit pair regardless of who's calling it, so honour that
@@ -767,6 +921,8 @@ export default function App() {
 
   // ---------- Keyboard ----------
 
+  const copyPending = Boolean(copies.pending);
+
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = document.activeElement?.tagName;
@@ -794,7 +950,7 @@ export default function App() {
       // blocked outright while any of these is open, not only while a text
       // field has focus.
       const modalOpen =
-        personModal.open || linkModal.open || Boolean(confirmState) || exportModal.open;
+        personModal.open || linkModal.open || Boolean(confirmState) || exportModal.open || copyPending;
       if (modalOpen) return;
 
       const mod = e.metaKey || e.ctrlKey;
@@ -820,6 +976,7 @@ export default function App() {
     linkModal.open,
     confirmState,
     exportModal.open,
+    copyPending,
   ]);
 
   const sidebar = (
@@ -838,6 +995,12 @@ export default function App() {
       onPersonMenu={handlePersonMenu}
       onLinkSelected={() => openLinkModal(selectedIds[0], selectedIds[1])}
       onRequestExport={() => setExportModal({ open: true, busy: false })}
+      onSaveCopy={copies.saveCopy}
+      onOpenCopy={() => fileInputRef.current?.click()}
+      backups={copies.backups}
+      onOpenBackup={(backup) => copies.openBackup(backup.key)}
+      onDownloadBackup={copies.downloadBackup}
+      onDeleteBackup={copies.requestDeleteBackup}
       onUndo={tree.undo}
       onRedo={tree.redo}
       canUndo={tree.canUndo}
@@ -847,6 +1010,7 @@ export default function App() {
         pushToast('Everyone re-flowed into generation rows.', 'success', 2500);
       }}
       onRequestReset={requestReset}
+      notSaved={saveFailed || Boolean(saveBlocked)}
       drive={drive}
     />
   );
@@ -907,6 +1071,8 @@ export default function App() {
           onConflictClick={handleConflictClick}
           exportTheme={activeExportTheme}
         />
+
+        <SaveNotice failed={saveFailed} blocked={saveBlocked} onRetry={retrySave} onDownloadOldCopy={downloadOldCopy} />
       </main>
 
       <PersonModal
@@ -917,6 +1083,7 @@ export default function App() {
         relationships={relationships}
         onSave={handlePersonSave}
         onCancel={() => setPersonModal(CLOSED_PERSON)}
+        confirmDiscard={confirmDiscard}
         onRequestDelete={
           personModal.mode === 'edit' ? () => requestDeletePerson(personModal.editingId) : undefined
         }
@@ -938,6 +1105,7 @@ export default function App() {
         error={linkModal.error}
         onConfirm={handleLinkConfirm}
         onCancel={() => setLinkModal(CLOSED_LINK)}
+        confirmDiscard={confirmDiscard}
       />
 
       <ExportModal
@@ -949,6 +1117,30 @@ export default function App() {
       />
 
       <ContextMenu {...contextMenu} onClose={closeMenu} />
+
+      {/* Behind "Open a copy". Here rather than in the panel, which a phone
+          can close while the file picker is up. */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        aria-label="Family tree file"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) copies.openFile(file);
+          e.target.value = ''; // so the same file can be picked again
+        }}
+      />
+
+      <OpenCopyDialog
+        copy={copies.pending}
+        currentPeople={people}
+        needsDownload={copies.needsDownload}
+        onOpen={copies.confirmOpen}
+        onSaveFirst={copies.saveCopy}
+        onCancel={copies.cancelOpen}
+      />
 
       <ConfirmDialog
         // A new question remounts the dialog, so focus starts on its Cancel

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Modal from './Modal';
 import { inferSiblingType } from '../utils/generations';
 import {
@@ -33,6 +33,8 @@ export default function RelationshipModal({
   error,
   onConfirm,
   onCancel,
+  // Closing with unsaved changes, other than by Cancel, asks through this.
+  confirmDiscard = (discard) => discard(),
 }) {
   const [kind, setKind] = useState(presetKind);
   const [swapped, setSwapped] = useState(false);
@@ -45,6 +47,9 @@ export default function RelationshipModal({
   const [label, setLabel] = useState('');
   const fieldId = useId();
   const [deceasedId, setDeceasedId] = useState(null);
+
+  // What the form opened with, to tell whether anything has been changed.
+  const startRef = useRef(null);
 
   // Sibling links are symmetric, so this doesn't depend on the swap toggle.
   const siblingSuggestion = useMemo(
@@ -59,35 +64,57 @@ export default function RelationshipModal({
 
   useEffect(() => {
     if (!open) return;
-    setSwapped(false);
-    setDeceasedId(null);
-    if (editing) {
-      setKind(editing.kind);
-      setPartnerType(editing.kind === 'partner' && editing.type ? editing.type : PARTNER_TYPES[0].id);
-      setPartnerStatus(editing.status || PARTNER_STATUS[0].id);
-      setStartDate(editing.startDate || '');
-      setEndDate(editing.endDate || '');
-      setSiblingType(editing.kind === 'sibling' && editing.type ? editing.type : SIBLING_TYPES[0].id);
-      setParentType(editing.kind === 'parent' && editing.type ? editing.type : PARENT_TYPES[0].id);
-      setLabel(editing.label || '');
-      return;
-    }
-    setKind(presetKind);
-    setPartnerType(PARTNER_TYPES[0].id);
-    setPartnerStatus(PARTNER_STATUS[0].id);
-    setStartDate('');
-    setEndDate('');
-    // Start on whatever the parents already on the board imply, when they
-    // imply anything at all. Still fully overridable below.
-    setSiblingType(suggestedSiblingType || SIBLING_TYPES[0].id);
-    setParentType(PARENT_TYPES[0].id);
-    setLabel('');
+    const start = {
+      kind: editing?.kind || presetKind,
+      partnerType: (editing?.kind === 'partner' && editing.type) || PARTNER_TYPES[0].id,
+      partnerStatus: editing?.status || PARTNER_STATUS[0].id,
+      startDate: editing?.startDate || '',
+      endDate: editing?.endDate || '',
+      // A new link starts on whatever the parents already on the board imply,
+      // when they imply anything at all. Still fully overridable below.
+      siblingType:
+        (editing ? editing.kind === 'sibling' && editing.type : suggestedSiblingType) || SIBLING_TYPES[0].id,
+      parentType: (editing?.kind === 'parent' && editing.type) || PARENT_TYPES[0].id,
+      label: editing?.label || '',
+      swapped: false,
+      deceasedId: null,
+    };
+    startRef.current = start;
+    setKind(start.kind);
+    setPartnerType(start.partnerType);
+    setPartnerStatus(start.partnerStatus);
+    setStartDate(start.startDate);
+    setEndDate(start.endDate);
+    setSiblingType(start.siblingType);
+    setParentType(start.parentType);
+    setLabel(start.label);
+    setSwapped(start.swapped);
+    setDeceasedId(start.deceasedId);
     // Keyed on the edited link's id, not the object: the form is reset once
     // per link opened, not every time the board re-renders underneath it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, presetKind, suggestedSiblingType, editingId]);
 
   if (!open) return null;
+
+  // Escape, the × and a click outside are easy to do by accident.
+  const close = () => {
+    const now = {
+      kind,
+      partnerType,
+      partnerStatus,
+      startDate,
+      endDate,
+      siblingType,
+      parentType,
+      label,
+      swapped,
+      deceasedId,
+    };
+    const start = startRef.current;
+    if (start && Object.keys(now).some((key) => now[key] !== start[key])) confirmDiscard(onCancel);
+    else onCancel();
+  };
 
   const nameOf = (id) => nameById(people, id);
 
@@ -122,7 +149,7 @@ export default function RelationshipModal({
   };
 
   return (
-    <Modal open={open} title={editing ? 'Edit link' : 'How are they related?'} onClose={onCancel} size="md">
+    <Modal open={open} title={editing ? 'Edit link' : 'How are they related?'} onClose={close} size="md">
       <div className="mb-4 rounded-xl bg-cyan-wash px-3.5 py-3 text-sm text-ink">
         {kind === 'parent' ? (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

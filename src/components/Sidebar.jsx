@@ -3,7 +3,7 @@ import Tooltip from './Tooltip';
 import Legend from './Legend';
 import { cardName } from '../utils/names';
 
-function Action({ label, detail, onClick, disabled, tone = 'quiet', children, collapsed }) {
+function Action({ label, detail, onClick, disabled, tone = 'quiet', children, collapsed, tight = false }) {
   const tones = {
     primary: 'bg-cyan-deep text-white hover:bg-ink',
     accent: 'bg-cyan-wash text-cyan-deep hover:bg-cyan-soft/50',
@@ -22,9 +22,9 @@ function Action({ label, detail, onClick, disabled, tone = 'quiet', children, co
         onClick={onClick}
         disabled={disabled}
         aria-label={label}
-        className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
+        className={`flex items-center justify-center rounded-xl py-2.5 text-sm font-medium transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
           tones[tone]
-        } ${collapsed ? 'h-10 w-10 p-0' : 'w-full'}`}
+        } ${tight ? 'gap-1.5 whitespace-nowrap px-1.5' : 'gap-2 px-3'} ${collapsed ? 'h-10 w-10 p-0' : 'w-full'}`}
       >
         <span aria-hidden="true">{children}</span>
         {!collapsed && <span>{label}</span>}
@@ -53,6 +53,39 @@ function Section({ title, hint, children, defaultOpen = true }) {
         </div>
       )}
     </div>
+  );
+}
+
+const BACKUP_BUTTON =
+  'rounded-lg border border-hairline bg-white px-2 py-1 text-xs font-medium transition-colors hover:bg-cyan-wash';
+
+function Backups({ backups, onOpen, onDownload, onDelete }) {
+  return (
+    <ul className="space-y-3">
+      {backups.map((backup) => {
+        const name = backup.label.charAt(0).toLowerCase() + backup.label.slice(1);
+        return (
+          <li key={backup.key}>
+            <p className="text-xs text-ink">
+              {backup.label} <span className="text-mist">({backup.detail})</span>
+            </p>
+            <div className="mt-1 flex gap-1.5">
+              {backup.replaced && (
+                <button onClick={() => onOpen(backup)} aria-label={`Open ${name}`} className={`${BACKUP_BUTTON} text-cyan-deep`}>
+                  Open
+                </button>
+              )}
+              <button onClick={() => onDownload(backup)} aria-label={`Download ${name}`} className={`${BACKUP_BUTTON} text-ink`}>
+                Download
+              </button>
+              <button onClick={() => onDelete(backup)} aria-label={`Delete ${name}`} className={`${BACKUP_BUTTON} text-rose`}>
+                Delete
+              </button>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -159,12 +192,19 @@ export default function Sidebar({
   onPersonMenu,
   onLinkSelected,
   onRequestExport,
+  onSaveCopy,
+  onOpenCopy,
+  backups = [],
+  onOpenBackup,
+  onDownloadBackup,
+  onDeleteBackup,
   onUndo,
   onRedo,
   canUndo,
   canRedo,
   onTidyRows,
   onRequestReset,
+  notSaved = false,
   drive,
 }) {
   // A tap has no shift key to hold, so a plain click event alone can't
@@ -216,6 +256,8 @@ export default function Sidebar({
         <Action label="Redo" onClick={onRedo} disabled={!canRedo} collapsed>↷</Action>
         <Action label="Tidy the layout" detail="Re-flows every card back into generation rows." onClick={onTidyRows} collapsed>⊞</Action>
         <Action label="Export" detail="Save the board as a PNG or PDF." onClick={onRequestExport} tone="accent" collapsed>↓</Action>
+        <Action label="Save a copy" detail="Downloads the tree as a file you can open again." onClick={onSaveCopy} disabled={personCount === 0} collapsed>⇩</Action>
+        <Action label="Open a copy" detail="Opens a file made with Save a copy." onClick={onOpenCopy} collapsed>⇧</Action>
         <div className="flex-1" />
         <Action label="Clear the board" onClick={onRequestReset} tone="danger" collapsed>⌫</Action>
       </aside>
@@ -227,10 +269,12 @@ export default function Sidebar({
       <header className="flex items-start justify-between gap-2 px-4 pb-3 pt-4">
         <div>
           <h1 className="font-display text-xl leading-tight text-ink">Family Tree</h1>
-          <p className="mt-0.5 text-xs text-mist">
-            {drive?.configured && drive.status === 'signed-in'
+          <p className={`mt-0.5 text-xs ${notSaved ? 'font-medium text-rose' : 'text-mist'}`}>
+            {notSaved
+              ? 'Your latest changes are not being saved in this browser.'
+              : drive?.configured && drive.status === 'signed-in'
               ? 'Synced to your Google Drive, and cached in this browser too.'
-              : 'Saved automatically in this browser. Export a copy before switching devices.'}
+              : 'Saved automatically in this browser. Save a copy before switching devices.'}
           </p>
         </div>
         <Tooltip label={isMobile ? 'Close the panel' : 'Collapse the panel'} placement="bottom">
@@ -273,6 +317,23 @@ export default function Sidebar({
           ⊞
         </Action>
         <Action label="Export" detail="Save the board as a PNG or PDF." onClick={onRequestExport} tone="accent">↓</Action>
+        <div className="flex gap-2">
+          <Action
+            label="Save a copy"
+            detail="Downloads everyone, their links and positions as a file you can open again."
+            onClick={onSaveCopy}
+            disabled={personCount === 0}
+            tight
+          >
+            ⇩
+          </Action>
+          <Action label="Open a copy" detail="Opens a file made with Save a copy." onClick={onOpenCopy} tight>
+            ⇧
+          </Action>
+        </div>
+        <p className="text-[11px] leading-snug text-mist">
+          A copy is a plain text file and includes your notes, so anyone who has it can read them.
+        </p>
       </div>
 
       <div className="flex gap-4 border-t border-hairline px-4 py-2.5 tnum text-[11px] text-mist">
@@ -379,6 +440,12 @@ export default function Sidebar({
               </li>
             ))}
           </ul>
+        </Section>
+      )}
+
+      {backups.length > 0 && (
+        <Section title="Backups in this browser" hint="Kept until you delete them, or clear this site's data.">
+          <Backups backups={backups} onOpen={onOpenBackup} onDownload={onDownloadBackup} onDelete={onDeleteBackup} />
         </Section>
       )}
 
