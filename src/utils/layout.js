@@ -179,9 +179,9 @@ export function placeUnpositioned(graph, ids) {
 //   a hand-dragged card  — the user put it there on purpose, so it is
 //                          NEVER moved here, not even by another dragged
 //                          card (overlaps between dragged cards are settled
-//                          at the moment of the drop instead — see
-//                          settleDroppedX — and Tidy rows is the only
-//                          thing that rearranges them)
+//                          at the moment of the drop, or when a card
+//                          arrives in the row — see settleDroppedX and
+//                          settleArrivals)
 //   everyone else        — placed automatically, so fair game to move
 function resolveCollisions(people, generation, newId) {
   const rows = new Map();
@@ -255,27 +255,63 @@ export function settleDroppedX(people, generation, id, x) {
   return candidates[0];
 }
 
+// Hand-placed cards whose row has just changed: a parent was added above
+// them, the top parent was deleted, or a new link put them in another row.
+// They keep their x and stay hand-placed. The one exception is landing on a
+// hand-placed card that came from a different row (another family's, say);
+// then the arriving card moves to the nearest clear spot. Cards that were in
+// one row before and still are never move apart, however close they are.
+//
+// `cameFrom` maps each arriving card's id to the row it left. Changes
+// `people` in place.
+function settleArrivals(people, generation, cameFrom) {
+  if (!cameFrom.size) return;
+  const rows = new Map(); // row -> its hand-placed cards, by id
+  Object.values(people).forEach((person) => {
+    if (!person.placed) return;
+    const gen = generation[person.id] ?? 0;
+    if (!rows.has(gen)) rows.set(gen, {});
+    rows.get(gen)[person.id] = person;
+  });
+  const previousRow = (id) => cameFrom.get(id) ?? generation[id] ?? 0;
+
+  [...cameFrom.keys()]
+    .sort((a, b) => people[a].position.x - people[b].position.x || (a < b ? -1 : 1))
+    .forEach((id) => {
+      const { x } = people[id].position;
+      const row = rows.get(generation[id] ?? 0);
+      const landedOnSomeone = Object.values(row).some(
+        (other) => previousRow(other.id) !== previousRow(id) && Math.abs(other.position.x - x) < CARD_WIDTH
+      );
+      if (!landedOnSomeone) return;
+      const settled = settleDroppedX(row, generation, id, x);
+      people[id] = { ...people[id], position: { ...people[id].position, x: settled } };
+      row[id] = people[id];
+    });
+}
+
 // ---- Passes ----
 
 export function autoLayout(graph, hint = null) {
   const { generation } = computeGenerations(graph.people, graph.relationships);
   const people = {};
+  const cameFrom = new Map();
 
   Object.entries(graph.people).forEach(([id, person]) => {
     const gen = generation[id] ?? 0;
-    // A dragged card keeps exactly the x it was put at — unless new links
-    // have since moved it to a different generation, in which case its old
-    // spot is in the wrong row. Every card sits ON its row: y is never
-    // anything else (a card dragged off its row by an older build is put
-    // back here).
-    const keep = person.placed && person.placedGen === gen;
+    // A dragged card keeps the x it was put at, even when its row changes
+    // (see settleArrivals). Every card sits ON its row: y is never anything
+    // else (a card dragged off its row by an older build is put back here).
+    if (person.placed && person.placedGen !== gen) cameFrom.set(id, person.placedGen);
     people[id] = {
       ...person,
-      placed: keep,
       placedGen: gen,
       position: { x: person.position?.x ?? ORIGIN_X, y: rowY(gen) },
     };
   });
+
+  // Before the new card looks for a slot, so it fits around them.
+  settleArrivals(people, generation, cameFrom);
 
   // Rows are read after generations are assigned, so a card that has just
   // changed row is placed against the row it is actually joining.
