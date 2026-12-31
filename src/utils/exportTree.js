@@ -26,6 +26,20 @@ export function computeExportScale(width, height, { maxSide, maxArea }, preferre
   return Math.floor(Math.min(preferred, bySide, byArea) * 1000) / 1000;
 }
 
+// Where the title along the bottom of the picture goes, and where the paper
+// ends. The title wraps inside the paper's sides; once it's too tall for the
+// space kept below the tree (`textHeight` is its measured height), the paper
+// gets longer rather than the title running off it or up over the cards.
+export function footerBox(bounds, textHeight) {
+  const y = bounds.maxY - 52;
+  return {
+    x: bounds.minX + 28,
+    y,
+    width: bounds.maxX - bounds.minX - 56,
+    paperBottom: Math.max(bounds.maxY, y + textHeight + 28),
+  };
+}
+
 function canvasToBlob(canvas) {
   return new Promise((resolve) => {
     try {

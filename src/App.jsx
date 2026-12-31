@@ -882,6 +882,13 @@ export default function App() {
 
   const runExport = useCallback(
     async (kind, payload) => {
+      // The button is off for an empty board, but another tab can empty it
+      // while this dialog is open.
+      if (Object.keys(people).length === 0) {
+        setExportModal({ open: false, busy: false });
+        pushToast("There's nobody on the board to export.", 'error');
+        return;
+      }
       setExportModal({ open: true, busy: true });
       setExportMemo(payload.memo);
       // The template only ever exists for this one capture — the modal's
@@ -905,7 +912,7 @@ export default function App() {
         if (result.warning) pushToast(result.warning, 'warning', 8000);
       }
     },
-    [pushToast]
+    [people, pushToast]
   );
 
   const requestReset = useCallback(() => {

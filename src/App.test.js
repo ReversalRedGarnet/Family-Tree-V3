@@ -723,3 +723,27 @@ describe('the menu of a line', () => {
     expect(at()).toEqual(['200px', '300px']);
   });
 });
+
+describe('exporting an empty board (16)', () => {
+  const empty = { version: 1, people: {}, relationships: {} };
+
+  it('is not offered, in the panel or the collapsed rail', () => {
+    window.localStorage.setItem(KEY, JSON.stringify(empty));
+    render(h(App));
+    expect(screen.getByRole('button', { name: 'Export' }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse the panel' }));
+    expect(screen.getByRole('button', { name: 'Export' }).disabled).toBe(true);
+  });
+
+  it('is refused if another tab empties the board while the export dialog is open', async () => {
+    render(h(App));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    window.localStorage.setItem(KEY, JSON.stringify(empty));
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save PNG' })));
+
+    expect(screen.getByText(/nobody on the board to export/)).toBeTruthy();
+    expect(dialogTitles()).toEqual([]);
+  });
+});

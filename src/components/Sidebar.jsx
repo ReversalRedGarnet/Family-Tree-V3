@@ -255,7 +255,7 @@ export default function Sidebar({
         <Action label="Undo" onClick={onUndo} disabled={!canUndo} collapsed>↶</Action>
         <Action label="Redo" onClick={onRedo} disabled={!canRedo} collapsed>↷</Action>
         <Action label="Tidy the layout" detail="Re-flows every card back into generation rows." onClick={onTidyRows} collapsed>⊞</Action>
-        <Action label="Export" detail="Save the board as a PNG or PDF." onClick={onRequestExport} tone="accent" collapsed>↓</Action>
+        <Action label="Export" detail="Save the board as a PNG or PDF." onClick={onRequestExport} disabled={personCount === 0} tone="accent" collapsed>↓</Action>
         <Action label="Save a copy" detail="Downloads the tree as a file you can open again." onClick={onSaveCopy} disabled={personCount === 0} collapsed>⇩</Action>
         <Action label="Open a copy" detail="Opens a file made with Save a copy." onClick={onOpenCopy} collapsed>⇧</Action>
         <div className="flex-1" />
@@ -316,7 +316,7 @@ export default function Sidebar({
         >
           ⊞
         </Action>
-        <Action label="Export" detail="Save the board as a PNG or PDF." onClick={onRequestExport} tone="accent">↓</Action>
+        <Action label="Export" detail="Save the board as a PNG or PDF." onClick={onRequestExport} disabled={personCount === 0} tone="accent">↓</Action>
         <div className="flex gap-2">
           <Action
             label="Save a copy"

@@ -7,13 +7,19 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createElement as h, forwardRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-const { renders, groups, stage } = vi.hoisted(() => ({ renders: [], groups: new Map(), stage: { props: null } }));
+const { renders, shapes, groups, stage } = vi.hoisted(() => ({
+  renders: [],
+  shapes: [], // every shape rendered, as { name, props }
+  groups: new Map(),
+  stage: { props: null },
+}));
 
 vi.mock('react-konva', async () => {
   const { createElement, forwardRef: fwd } = await import('react');
   const shape = (name) =>
     fwd(function KonvaStandIn({ children, ...props }, _ref) {
       if (name === 'Text') renders.push(props.text);
+      shapes.push({ name, props });
       if (name === 'Stage') stage.props = props;
       // A card's outer group is the draggable one; keyed by its x so the
       // test can find it again.
@@ -36,6 +42,7 @@ vi.mock('react-konva', async () => {
 });
 
 import Canvas from './Canvas';
+import { exportThemeFor } from '../utils/constants';
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
@@ -46,6 +53,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   renders.length = 0;
+  shapes.length = 0;
   groups.clear();
 });
 
@@ -576,5 +584,32 @@ describe('Select multiple (armed tool) and the hint chip', () => {
     rerender(h(Board, propsFor({ a: person('a', 'Ann', 100), b: person('b', 'Bea', 300) }, { ...props, selectArmed: false, selectedIds: [] })));
     expect(chip().textContent).toBe('');
     expect(chip().getAttribute('aria-live')).toBe('polite');
+  });
+});
+
+describe('what an exported picture shows (16)', () => {
+  const people = { a: person('a', 'Ann', 100) };
+  const cardOutline = () => shapes.filter((s) => s.name === 'Rect' && s.props.width === 158).at(-1).props;
+
+  it("leaves out the selected card's thick outline", () => {
+    const { rerender } = render(h(Board, propsFor(people, { selectedIds: ['a'] })));
+    const onScreen = cardOutline();
+    expect(onScreen.strokeWidth).toBe(3);
+
+    rerender(h(Board, propsFor(people, { selectedIds: ['a'], exportTheme: exportThemeFor('board') })));
+    expect(cardOutline().strokeWidth).toBe(2);
+    expect(cardOutline().stroke).not.toBe(onScreen.stroke);
+
+    rerender(h(Board, propsFor(people, { selectedIds: ['a'] })));
+    expect(cardOutline().strokeWidth).toBe(3);
+  });
+
+  it('keeps the title inside the paper, however long it is', () => {
+    const memo = `Family tree of ${'the Okafor family '.repeat(20)}`;
+    render(h(Board, propsFor(people, { memo, exportTheme: exportThemeFor('board') })));
+    const paper = shapes.find((s) => s.name === 'Rect').props;
+    const title = shapes.find((s) => s.props.text === memo).props;
+    expect(title.x).toBeGreaterThan(paper.x);
+    expect(title.x + title.width).toBeLessThan(paper.x + paper.width);
   });
 });
