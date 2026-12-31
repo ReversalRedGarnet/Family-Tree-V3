@@ -645,6 +645,21 @@ function byCenter(a, b) {
   return lowestId(a) < lowestId(b) ? -1 : 1;
 }
 
+// One row's people grouped into clusters by `keyFn`, left to right by the
+// centre `centerFn` gives each. Members keep the order they have in the row.
+function clustersInOrder(rowIds, people, relationships, keyFn, centerFn) {
+  const clusters = new Map();
+  rowIds.forEach((id) => {
+    const key = keyFn(id, rowIds, people, relationships);
+    if (!clusters.has(key)) clusters.set(key, []);
+    clusters.get(key).push(id);
+  });
+
+  return [...clusters.entries()]
+    .map(([key, members]) => ({ key, members, centerX: centerFn(key, people) }))
+    .sort(byCenter);
+}
+
 // Places one row's worth of clusters, each centred on whatever `centerFn`
 // says it wants (a cluster's own parents, or its own children — see the two
 // call sites in reflowAll below). Clusters are ordered left-to-right by that
@@ -661,19 +676,8 @@ function byCenter(a, b) {
 // centring it perfectly. Mutates `people` in place — the accumulating
 // working copy every row of one reflowAll pass shares.
 function layoutRelativeRow(rowIds, gen, people, relationships, keyFn, centerFn) {
-  const clusters = new Map();
-  rowIds.forEach((id) => {
-    const key = keyFn(id, rowIds, people, relationships);
-    if (!clusters.has(key)) clusters.set(key, []);
-    clusters.get(key).push(id);
-  });
-
-  const ordered = [...clusters.entries()]
-    .map(([key, members]) => ({ members, centerX: centerFn(key, people) }))
-    .sort(byCenter);
-
   let nextFreeSlot = -Infinity;
-  ordered.forEach(({ members, centerX }) => {
+  clustersInOrder(rowIds, people, relationships, keyFn, centerFn).forEach(({ members, centerX }) => {
     const half = Math.floor((members.length - 1) / 2);
     let firstSlot = nearestSlotIndex(centerX) - half;
     if (firstSlot < nextFreeSlot) firstSlot = nextFreeSlot;
@@ -703,19 +707,8 @@ function layoutRelativeRow(rowIds, gen, people, relationships, keyFn, centerFn) 
 // needed, AND each branch within it gets its own proportional share of any reserved slack —
 // reserving extra room never itself decentres anyone, at any depth.
 function layoutReservedRow(rowIds, gen, people, relationships, keyFn, centerFn, downWidths) {
-  const clusters = new Map();
-  rowIds.forEach((id) => {
-    const key = keyFn(id, rowIds, people, relationships);
-    if (!clusters.has(key)) clusters.set(key, []);
-    clusters.get(key).push(id);
-  });
-
-  const ordered = [...clusters.entries()]
-    .map(([key, members]) => ({ key, members, centerX: centerFn(key, people) }))
-    .sort(byCenter);
-
   let nextFreeSlot = -Infinity;
-  ordered.forEach(({ key, members, centerX }) => {
+  clustersInOrder(rowIds, people, relationships, keyFn, centerFn).forEach(({ key, members, centerX }) => {
     const reserved = downWidths.clusterWidth.get(`${gen}:${key}`) ?? members.length;
     const reservedHalf = Math.floor((reserved - 1) / 2);
     let firstSlot = nearestSlotIndex(centerX) - reservedHalf;
