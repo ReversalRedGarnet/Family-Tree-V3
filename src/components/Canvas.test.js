@@ -79,6 +79,33 @@ const Board = forwardRef(function Board(props, ref) {
   return h(Canvas, { ...props, ref });
 });
 
+describe('only the main button and taps change the selection (F16)', () => {
+  const click = (type, button) => ({ evt: { type, button, shiftKey: false, metaKey: false } });
+
+  it('a right or middle click on a card leaves the selection alone', () => {
+    const onSelect = vi.fn();
+    render(h(Board, propsFor({ a: person('a', 'Ann', 100) }, { onSelect })));
+    const card = groups.get(100);
+    act(() => card.onClick(click('mouseup', 2)));
+    act(() => card.onClick(click('mouseup', 1)));
+    expect(onSelect).not.toHaveBeenCalled();
+
+    act(() => card.onClick(click('mouseup', 0)));
+    expect(onSelect).toHaveBeenLastCalledWith('a', false);
+    act(() => card.onTap({ evt: { type: 'touchend' } }));
+    expect(onSelect).toHaveBeenLastCalledWith('a', true);
+  });
+
+  it('a right or middle click on empty board leaves the selection alone', () => {
+    const onSelect = vi.fn();
+    render(h(Board, propsFor({ a: person('a', 'Ann', 100) }, { onSelect })));
+    const target = { getStage: () => target };
+    act(() => stage.props.onClick?.({ ...click('mouseup', 2), target }));
+    act(() => stage.props.onClick?.({ ...click('mouseup', 1), target }));
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
 describe('cards re-render only when they change (L16)', () => {
   it('an edit to one person re-renders only that card, even with fresh callbacks from App', () => {
     const ann = person('a', 'Ann', 100);

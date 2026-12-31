@@ -1006,9 +1006,14 @@ const Canvas = forwardRef(function Canvas(
   // has neither key, so a tap has to mean the same thing on its own —
   // otherwise picking two people to link on mobile is simply impossible,
   // since every tap would replace the selection instead of building a pair.
+  //
+  // Konva reports a click for every mouse button. Only the main one selects:
+  // a right-click opens a menu about the selection as it stands ("Link to
+  // {name}…"), so it can't change it on the way.
   const handlePersonClick = useCallback(
     (personId, e) => {
       if (endsLongPress(e, longPressRef.current)) return;
+      if (!isTouchEvent(e.evt) && e.evt.button !== 0) return;
       if (latest.current.selectArmed) latest.current.onSelectArmedChange?.(false);
       setCurrentId(personId);
       latest.current.onSelect(personId, e.evt.shiftKey || e.evt.metaKey || isTouchEvent(e.evt));
@@ -1045,19 +1050,9 @@ const Canvas = forwardRef(function Canvas(
 
   // ---- Stage-level events ----
 
-  // A primary-button click and a tap on empty board are decided by the
-  // press and touch handlers above (Konva calls it a click even after the
-  // pointer has moved). A click with any other button still clears the
-  // selection here, as it always has.
-  const handleStageClick = useCallback(
-    (e) => {
-      if (endsLongPress(e, longPressRef.current)) return;
-      if (isTouchEvent(e.evt)) return;
-      if (e.evt?.type?.startsWith('mouse') && e.evt.button === 0) return;
-      if (e.target === e.target.getStage()) onSelect(null);
-    },
-    [onSelect]
-  );
+  // A click or tap on empty board has no handler here: the press and touch
+  // handlers above decide it (Konva calls it a click even after the pointer
+  // has moved), and no other button changes the selection.
 
   const handleContextMenu = useCallback(
     (e) => {
@@ -1328,8 +1323,6 @@ const Canvas = forwardRef(function Canvas(
         scaleX={view.scale}
         scaleY={view.scale}
         onMouseDown={handleStageMouseDown}
-        onClick={handleStageClick}
-        onTap={handleStageClick}
         onContextMenu={handleContextMenu}
         onWheel={handleWheel}
         onTouchStart={handleTouchStart}
