@@ -273,7 +273,7 @@ describe('collectTreeWarnings', () => {
       r2: { kind: 'parent', a: 'p2', b: 'child' },
       r3: { kind: 'parent', a: 'p3', b: 'child' },
     };
-    expect(collectTreeWarnings(people, rels).map((w) => w.message)).toEqual(['Three would only have been 5 — worth a check.']);
+    expect(collectTreeWarnings(people, rels).map((w) => w.message)).toContain('Three would only have been 5 — worth a check.');
   });
 });
 
@@ -319,5 +319,58 @@ describe('collectTreeWarnings: partnership years', () => {
       r2: { kind: 'partner', a: 'a', b: 'b', startDate: '', endDate: '2015' },
     };
     expect(collectTreeWarnings(people, rels)).toEqual([]);
+  });
+});
+
+describe('collectTreeWarnings: parents that look wrong (15)', () => {
+  const people = {
+    kid: person('kid', { firstName: 'Kid', lastName: '' }),
+    ann: person('ann', { firstName: 'Ann', lastName: '' }),
+    bob: person('bob', { firstName: 'Bob', lastName: '' }),
+    cy: person('cy', { firstName: 'Cy', lastName: '' }),
+    dee: person('dee', { firstName: 'Dee', lastName: '' }),
+  };
+  const parent = (a, b, type) => ({ kind: 'parent', a, b, ...(type ? { type } : {}) });
+  const warnings = (rels) => collectTreeWarnings(people, rels).map((w) => `${w.name}: ${w.message}`);
+
+  it('a third birth parent is allowed, with a warning', () => {
+    const two = { r1: parent('ann', 'kid', 'birth'), r2: parent('bob', 'kid') };
+    expect(warnings(two)).toEqual([]);
+    expect(validateRelationship('parent', 'cy', 'kid', people, two, { type: 'birth' }).ok).toBe(true);
+    expect(warnings({ ...two, r3: parent('cy', 'kid', 'birth') })).toEqual([
+      'Kid: Has 3 birth parents (Ann, Bob and Cy). Is one of them another kind of parent?',
+    ]);
+  });
+
+  it('step and adoptive parents beside two birth parents are ordinary', () => {
+    expect(
+      warnings({ r1: parent('ann', 'kid'), r2: parent('bob', 'kid'), r3: parent('cy', 'kid', 'step'), r4: parent('dee', 'kid', 'adoptive') })
+    ).toEqual([]);
+  });
+
+  it('the same parent recorded twice counts once', () => {
+    expect(warnings({ r1: parent('ann', 'kid'), r2: parent('ann', 'kid'), r3: parent('bob', 'kid') })).toEqual([]);
+  });
+
+  const siblings = { r1: parent('ann', 'cy'), r2: parent('bob', 'cy'), r3: parent('ann', 'dee'), r4: parent('bob', 'dee') };
+
+  it('partners who share both birth parents are allowed, with one warning per couple', () => {
+    expect(validateRelationship('partner', 'cy', 'dee', people, siblings).ok).toBe(true);
+    const expected = ['Cy: Partners with Dee, but they have the same birth parents (Ann and Bob).'];
+    expect(warnings({ ...siblings, p1: { kind: 'partner', a: 'cy', b: 'dee' } })).toEqual(expected);
+    // Divorced, then remarried: still one couple.
+    expect(
+      warnings({
+        ...siblings,
+        p1: { kind: 'partner', a: 'cy', b: 'dee', status: 'divorced' },
+        p2: { kind: 'partner', a: 'dee', b: 'cy', status: 'together' },
+      })
+    ).toEqual(expected);
+  });
+
+  it('partners who share one parent, or share them through a step link, get none', () => {
+    const p1 = { kind: 'partner', a: 'cy', b: 'dee' };
+    expect(warnings({ r1: siblings.r1, r2: siblings.r2, r3: siblings.r3, p1 })).toEqual([]);
+    expect(warnings({ ...siblings, r4: parent('bob', 'dee', 'step'), p1 })).toEqual([]);
   });
 });

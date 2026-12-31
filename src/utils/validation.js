@@ -193,6 +193,9 @@ export function findDuplicatePerson(data, people, excludeId = null) {
   return match || null;
 }
 
+const listNames = (names) =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
 // ---- Non-blocking warnings ----
 // Surfaced quietly in the sidebar. None of this ever stops a save.
 export function collectTreeWarnings(people, relationships) {
@@ -204,20 +207,44 @@ export function collectTreeWarnings(people, relationships) {
       message,
     });
 
+  // Each birth parent once, even if a file records the same link twice.
+  const birthParentsOf = (id) => {
+    const links = Object.values(relationships).filter((rel) => rel.kind === 'parent' && rel.b === id && isBirthLink(rel));
+    return [...new Set(links.map((rel) => rel.a))].map((parentId) => people[parentId]).filter(Boolean);
+  };
+
   Object.values(people).forEach((person) => {
     getPersonDateWarnings(person).forEach((message) => note(person, message));
 
     // Age gaps only say something about birth parents: a step-parent five
     // years older than their stepchild is entirely ordinary.
-    const birthParents = Object.values(relationships)
-      .filter((rel) => rel.kind === 'parent' && rel.b === person.id && isBirthLink(rel))
-      .map((rel) => people[rel.a])
-      .filter(Boolean);
+    const birthParents = birthParentsOf(person.id);
     getParentChildAgeWarnings(person, ...birthParents).forEach((message) => note(person, message));
+
+    if (birthParents.length > 2) {
+      const names = listNames(birthParents.map((parent) => formatName(parent)));
+      note(person, `Has ${birthParents.length} birth parents (${names}). Is one of them another kind of parent?`);
+    }
   });
 
+  const couplesChecked = new Set();
   Object.values(relationships).forEach((rel) => {
     if (rel.kind !== 'partner' || !people[rel.a] || !people[rel.b]) return;
+
+    // Usually a partner added as a child by mistake. Birth links only:
+    // step-siblings marrying is no mistake. Once per couple, who can have
+    // more than one partnership on record (divorced, then remarried).
+    const couple = [rel.a, rel.b].sort().join('|');
+    if (!couplesChecked.has(couple)) {
+      couplesChecked.add(couple);
+      const theirs = birthParentsOf(rel.b);
+      const shared = birthParentsOf(rel.a).filter((parent) => theirs.includes(parent));
+      if (shared.length >= 2) {
+        const names = listNames(shared.map((parent) => formatName(parent)));
+        note(people[rel.a], `Partners with ${formatName(people[rel.b])}, but they have the same birth parents (${names}).`);
+      }
+    }
+
     const start = parseYear(rel.startDate);
     const end = parseYear(rel.endDate);
     if (start && end && end < start) {

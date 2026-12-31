@@ -28,6 +28,7 @@ import {
 } from '../utils/constants';
 import { buildConnectors, findConnectorAt } from '../utils/connectors';
 import { formatName } from '../utils/names';
+import { footerBox } from '../utils/exportTree';
 import { clampScale, fitScale, minScaleFor, wheelAction } from '../utils/viewport';
 import {
   arrowKeyAction,
@@ -326,6 +327,13 @@ const Canvas = forwardRef(function Canvas(
       maxY: Math.max(...list.map((p) => p.y)) + CARD_HEIGHT / 2 + BOARD_PADDING,
     };
   }, [positions]);
+
+  // The exported picture's title, measured once Konva has wrapped it.
+  const [memoHeight, setMemoHeight] = useState(0);
+  const measureMemo = useCallback((node) => {
+    if (node) setMemoHeight(node.height());
+  }, []);
+  const footer = footerBox(bounds, memo ? memoHeight : 0);
 
   // ---- Zoom / pan ----
 
@@ -652,6 +660,25 @@ const Canvas = forwardRef(function Canvas(
       };
     }
   }, [releaseHeldCard, clickOnBoard, finishBox]);
+
+  // The system took the touch away: a call came in, a system swipe began, the
+  // browser claimed the gesture. No touchend follows, so everything waiting
+  // for one stops here, and none of it counts as a tap or a finished box. A
+  // pan stays where it had got to. On the board's own element because Konva
+  // handles touchcancel itself and never passes it on.
+  const handleTouchCancel = useCallback(() => {
+    longPressRef.current.cancel();
+    if (boardTapRef.current?.mode === 'select') {
+      marqueeRectRef.current = null;
+      setMarqueeRect(null);
+    }
+    boardTapRef.current = null;
+    pinchRef.current = null;
+    releaseHeldCard();
+    const stage = stageRef.current;
+    if (panRef.current && stage) setView((v) => ({ ...v, x: stage.x(), y: stage.y() }));
+    panRef.current = null;
+  }, [releaseHeldCard]);
 
   // ---- Mouse: pan and selection box ----
   //
@@ -1307,6 +1334,7 @@ const Canvas = forwardRef(function Canvas(
       onBlur={handleBoardBlur}
       onContextMenu={handleBoardNativeMenu}
       onPointerDown={handleBoardPointerDown}
+      onTouchCancel={handleTouchCancel}
     >
       <p id="board-keys-help" className="sr-only">
         {BOARD_KEYS_HELP}
@@ -1338,7 +1366,7 @@ const Canvas = forwardRef(function Canvas(
               x={bounds.minX}
               y={bounds.minY}
               width={bounds.maxX - bounds.minX}
-              height={bounds.maxY - bounds.minY}
+              height={footer.paperBottom - bounds.minY}
               fill={exportTheme.background}
               listening={false}
             />
@@ -1358,7 +1386,8 @@ const Canvas = forwardRef(function Canvas(
               person={person}
               x={person.position?.x ?? 0}
               y={person.position?.y ?? 0}
-              selected={selectedIds.includes(id)}
+              // The selection is about working on the board, not the picture.
+              selected={!exportTheme && selectedIds.includes(id)}
               highlighted={hoverTargetId === id}
               conflicted={Boolean(conflicts?.has?.(id))}
               registerRef={getRegisterRef(id)}
@@ -1415,9 +1444,12 @@ const Canvas = forwardRef(function Canvas(
 
           {memo && (
             <Text
+              ref={measureMemo}
               text={memo}
-              x={bounds.minX + 28}
-              y={bounds.maxY - 52}
+              x={footer.x}
+              y={footer.y}
+              width={footer.width}
+              lineHeight={1.3}
               fontFamily={exportTheme?.fontFamily || 'Proxima Nova, proxima-nova, system-ui, sans-serif'}
               fontSize={17}
               fill={exportTheme?.memoColor || '#4E6E77'}

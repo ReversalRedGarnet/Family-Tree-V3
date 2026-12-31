@@ -123,6 +123,16 @@ export default function App() {
     setSidebarOpen(!isMobile);
   }, [isMobile]);
 
+  // Escape closes the phone panel (see Keyboard below). Whatever had focus in
+  // it goes too, so focus moves to the button that opens it again.
+  const openPanelRef = useRef(null);
+  const focusOpenPanelRef = useRef(false);
+  useEffect(() => {
+    if (!focusOpenPanelRef.current) return;
+    focusOpenPanelRef.current = false;
+    openPanelRef.current?.focus();
+  }, [sidebarOpen]);
+
   // loadRepairedCount is fixed at mount (it reflects a one-time repair
   // loadGraph() already did while loading), so this fires exactly once per
   // page load, never on subsequent edits -- a browser crash mid-write, a
@@ -882,6 +892,13 @@ export default function App() {
 
   const runExport = useCallback(
     async (kind, payload) => {
+      // The button is off for an empty board, but another tab can empty it
+      // while this dialog is open.
+      if (Object.keys(people).length === 0) {
+        setExportModal({ open: false, busy: false });
+        pushToast("There's nobody on the board to export.", 'error');
+        return;
+      }
       setExportModal({ open: true, busy: true });
       setExportMemo(payload.memo);
       // The template only ever exists for this one capture — the modal's
@@ -905,7 +922,7 @@ export default function App() {
         if (result.warning) pushToast(result.warning, 'warning', 8000);
       }
     },
-    [pushToast]
+    [people, pushToast]
   );
 
   const requestReset = useCallback(() => {
@@ -936,6 +953,13 @@ export default function App() {
         // closes itself (Modal.jsx). Acting here too used to close the link
         // dialog even when another dialog sat above it, losing its choices.
         if (openModalCount() > 0) return;
+        // The panel over the board on a phone is the next thing on top,
+        // unless a menu is open over it. The selection stays.
+        if (isMobile && sidebarOpen && !contextMenu.open) {
+          focusOpenPanelRef.current = true;
+          setSidebarOpen(false);
+          return;
+        }
         closeMenu();
         if (!typing) tree.clearSelection();
         return;
@@ -979,6 +1003,9 @@ export default function App() {
     confirmState,
     exportModal.open,
     copyPending,
+    isMobile,
+    sidebarOpen,
+    contextMenu.open,
   ]);
 
   const sidebar = (
@@ -1040,6 +1067,7 @@ export default function App() {
           // line of its own and pushed the whole board down.
           <Tooltip label="Open the panel" placement="bottom" className="absolute left-3 top-3 z-30">
             <button
+              ref={openPanelRef}
               onClick={() => setSidebarOpen(true)}
               aria-label="Open the panel"
               className="flex h-11 items-center gap-2 rounded-xl border border-hairline bg-white/95 px-3.5 font-medium text-ink shadow-card backdrop-blur"
