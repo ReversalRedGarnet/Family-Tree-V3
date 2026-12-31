@@ -444,3 +444,78 @@ describe('Tidy never hides one card under another', () => {
     expect(failures).toEqual([]);
   });
 });
+
+describe('hand-placed cards keep their place when their row changes (14)', () => {
+  const pin = (id, x, gen = 0) => ({ id, placed: true, placedGen: gen, position: { x, y: rowY(gen) } });
+  const auto = (id, x, gen = 0) => ({ id, placed: false, placedGen: gen, position: { x, y: rowY(gen) } });
+  const people = (...cards) => Object.fromEntries(cards.map((card) => [card.id, card]));
+  const links = (...rels) =>
+    Object.fromEntries(rels.map(([kind, a, b], i) => [`r${i}`, { id: `r${i}`, kind, a, b }]));
+  const addParent = (cards, rels, childId) =>
+    autoLayout(
+      { people: { ...cards, mum: { id: 'mum' } }, relationships: links(...rels, ['parent', 'mum', childId]) },
+      { newId: 'mum', anchorIds: [childId] }
+    ).people;
+
+  it('several close-together cards all keep their exact x when a parent is added above them', () => {
+    // Neighbours 158 to 200 px apart: clear of each other (cards are 158 px
+    // wide), but closer than the 201 px automatic cards keep.
+    const xs = { a: 100.5, b: 258.5, c: 418.5, d: 598.75, e: 798.75 };
+    const cards = people(...Object.entries(xs).map(([id, x]) => pin(id, x)));
+    const rels = [['sibling', 'a', 'b'], ['sibling', 'a', 'c'], ['sibling', 'a', 'd'], ['sibling', 'a', 'e']];
+    const result = addParent(cards, rels, 'c');
+    Object.entries(xs).forEach(([id, x]) => {
+      expect(result[id]).toMatchObject({ placed: true, placedGen: 1, position: { x, y: rowY(1) } });
+    });
+    expect(result.mum.position.y).toBe(rowY(0));
+  });
+
+  it('every row of a family keeps its x, not just the row under the new parent', () => {
+    const cards = people(pin('ann', 360), pin('bob', 540), pin('kid1', 333, 1), pin('kid2', 500, 1));
+    const rels = [['partner', 'ann', 'bob'], ['parent', 'ann', 'kid1'], ['parent', 'ann', 'kid2']];
+    const result = addParent(cards, rels, 'ann');
+    expect(result.ann).toMatchObject({ placed: true, position: { x: 360, y: rowY(1) } });
+    expect(result.bob).toMatchObject({ placed: true, position: { x: 540, y: rowY(1) } });
+    expect(result.kid1).toMatchObject({ placed: true, position: { x: 333, y: rowY(2) } });
+    expect(result.kid2).toMatchObject({ placed: true, position: { x: 500, y: rowY(2) } });
+  });
+
+  it('cards that already overlapped are not pulled apart by moving row together', () => {
+    const result = addParent(people(pin('ann', 360), pin('bob', 400)), [['partner', 'ann', 'bob']], 'ann');
+    expect(result.ann.position.x).toBe(360);
+    expect(result.bob.position.x).toBe(400);
+  });
+
+  it('they keep their x when the top parent is removed and the family moves up', () => {
+    const result = autoLayout({
+      people: people(pin('ann', 360, 1), pin('bob', 540, 1)),
+      relationships: links(['partner', 'ann', 'bob']),
+    }).people;
+    expect(result.ann).toMatchObject({ placed: true, placedGen: 0, position: { x: 360, y: rowY(0) } });
+    expect(result.bob).toMatchObject({ placed: true, placedGen: 0, position: { x: 540, y: rowY(0) } });
+  });
+
+  it('someone who marries into a lower row keeps their x and stays hand-placed', () => {
+    const result = autoLayout({
+      people: people(pin('mum', 360), pin('ann', 360, 1), pin('bob', 900.25)),
+      relationships: links(['parent', 'mum', 'ann'], ['partner', 'ann', 'bob']),
+    }).people;
+    expect(result.bob).toMatchObject({ placed: true, placedGen: 1, position: { x: 900.25, y: rowY(1) } });
+  });
+
+  it('landing on a hand-placed card already in the row, only the arriving card moves, and both stay hand-placed', () => {
+    const cards = people(pin('ann', 360), pin('bob', 540), pin('gran', 900), pin('kid', 300, 1));
+    const result = addParent(cards, [['partner', 'ann', 'bob'], ['parent', 'gran', 'kid']], 'ann');
+    expect(result.kid).toMatchObject({ placed: true, position: { x: 300 } });
+    expect(result.bob).toMatchObject({ placed: true, position: { x: 540 } });
+    // The right of kid is taken by bob, so ann goes to the left.
+    expect(result.ann).toMatchObject({ placed: true, position: { x: 300 - DROP_CLEARANCE } });
+  });
+
+  it('an automatically placed card already in the row gives way to an arriving hand-placed one', () => {
+    const cards = people(pin('ann', 360), pin('gran', 900), auto('kid', 360, 1));
+    const result = addParent(cards, [['parent', 'gran', 'kid']], 'ann');
+    expect(result.ann).toMatchObject({ placed: true, position: { x: 360 } });
+    expect(Math.abs(result.kid.position.x - 360)).toBeGreaterThanOrEqual(CARD_WIDTH);
+  });
+});

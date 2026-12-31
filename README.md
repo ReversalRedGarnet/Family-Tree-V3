@@ -233,10 +233,14 @@ line to link with. A plain drop keeps the new left/right position and puts
 the card back on its own row. If it would land on top of another card, only
 the dropped card is nudged to the nearest clear spot beside it.
 
-Cards you drag stay exactly where you put them. Nothing that happens later
-(adding people, new links, other collisions) moves them, except **Tidy the
-layout**, or a new link that changes their generation. After either of those
-they count as placed automatically until you drag them again.
+Cards you drag keep the left/right position you gave them. Adding or deleting
+people, new links and other collisions don't change it, even when they move
+the card to another row. There are two exceptions:
+
+- **Tidy the layout** rearranges everyone. After it, cards count as placed
+  automatically until you drag them again.
+- A card that changes row and would land on a card you dragged there earlier
+  moves to the nearest clear spot beside it. It still counts as dragged.
 
 - With several people selected, dragging one of them moves them all sideways
   together.
@@ -382,15 +386,17 @@ It takes the nearest free slot to that point. A tie goes to the slot nearer
 the board's centre line, so the board doesn't drift to one side as it grows.
 The new card never takes a spot someone already has. Adding someone can still
 move others, though:
-- a parent added above someone can move their family down a row. Cards may
-  then shift sideways to find room, including ones you dragged if they
-  changed row;
+- a parent added above someone can move their family down a row.
+  Automatically placed cards may then shift sideways to find room; ones you
+  dragged keep their left/right position, unless they'd land on another
+  dragged card already in that row;
 - an automatically placed card that you dropped another card very close to
   may move to its nearest free slot.
 
 Cards can still end up overlapping, for example after someone changes
 generation. Then the card that was placed automatically moves to its nearest
-free slot. A card you dragged by hand is never moved this way.
+free slot. A card you dragged by hand is never moved this way; the one time
+it can move is described under [Moving cards](#moving-cards).
 
 If a saved tree (from this browser, Google Drive, or a hand-edited file) has
 people with no position, each of them gets a free slot on their own row, near
@@ -399,8 +405,8 @@ same file always opens the same way. People who had a position keep it.
 
 ### Tidy the layout
 
-The sidebar's **Tidy the layout** re-flows the whole board, and is the only
-thing that moves hand-placed cards. It groups each row into families by who
+The sidebar's **Tidy the layout** re-flows the whole board, including the
+cards you've dragged. It groups each row into families by who
 their recorded parents are; a partner with no parents on the board joins
 their partner's family. It then works out the layout like this:
 - The row with the most people sets the spacing. It's laid out first, evenly

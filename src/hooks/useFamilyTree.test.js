@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useFamilyTree } from './useFamilyTree';
+import { rowY } from '../utils/layout';
 
 // Two people and a current marriage between them, built through the hook's
 // own actions so every step is a real commit.
@@ -222,5 +223,35 @@ describe('the selection only ever holds people on the board', () => {
     act(() => result.current.selectMany([a, b]));
     act(() => result.current.redo());
     expect(result.current.selectedIds).toEqual([a]);
+  });
+});
+
+describe('hand-placed cards when their row changes (14)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('adding a parent, undoing it, or deleting the parent never moves them sideways or unpins them', () => {
+    const { result, a, b } = setup();
+    act(() => result.current.movePerson(a, 360));
+    act(() => result.current.movePerson(b, 540));
+    const expectPinned = (gen) => {
+      expect(result.current.people[a]).toMatchObject({ placed: true, placedGen: gen, position: { x: 360, y: rowY(gen) } });
+      expect(result.current.people[b]).toMatchObject({ placed: true, placedGen: gen, position: { x: 540, y: rowY(gen) } });
+    };
+    expectPinned(0);
+
+    let mum;
+    const addMum = () => {
+      mum = result.current.addRelative({ firstName: 'Mum' }, (id) => [{ kind: 'parent', a: id, b: a }], { anchorIds: [a] });
+    };
+    act(addMum);
+    expectPinned(1);
+    act(() => result.current.undo());
+    expectPinned(0);
+
+    act(addMum);
+    act(() => result.current.deletePerson(mum));
+    expectPinned(0);
   });
 });
