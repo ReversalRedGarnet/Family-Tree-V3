@@ -83,7 +83,7 @@ export const PARENT_TYPES = [
   { id: 'step', label: 'Step parent' },
   { id: 'foster', label: 'Foster parent' },
   { id: 'guardian', label: 'Guardian' },
-  { id: 'ward', label: 'Legal guardian (their ward)' },
+  { id: 'ward', label: 'Legal guardian' },
 ];
 
 // ---- Line language ----

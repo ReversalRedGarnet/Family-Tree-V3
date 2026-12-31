@@ -453,8 +453,8 @@ It's one undo step, or none if nothing moves.
 
 ## Kinds of parents
 
-A parent link is a birth, adoptive, step, foster, guardian or ward
-(legal guardian) link. Only birth links draw solid; the rest share the
+A parent link is a birth, adoptive, step, foster, guardian or legal
+guardian link. Only birth links draw solid; the rest share the
 lighter dashed line and one "Non-birth parent" entry in the key. Only birth
 parents count for the parent/child age warnings.
 
