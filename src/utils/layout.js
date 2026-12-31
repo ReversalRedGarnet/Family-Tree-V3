@@ -367,8 +367,8 @@ function clusterParentIds(id, people, relationships) {
 // Nobody to borrow from — a genuine root, or a floater with no parents and
 // no partner who has any — gets the empty key. Every empty-key person in a
 // row shares that one key, so they land in a single pooled cluster, which
-// is exactly what reproduces the old whole-row centring for the root
-// generation (where, by construction, nobody has parents on the board).
+// centres the whole row for the root generation (where, by construction,
+// nobody has parents on the board).
 function clusterKeyOf(id, rowIds, people, relationships) {
   const own = clusterParentIds(id, people, relationships);
   if (own.length) return own.join('|');
@@ -415,7 +415,7 @@ function clusterIdentityKey(id, rowIds, people, relationships) {
 // `people` — which, mid-reflow, already holds this pass's NEW positions for
 // every earlier (shallower) generation, not the stale ones the parents
 // started the pass with. The empty key (no parents at all) falls back to
-// the board's fixed centre line, same as today's root-generation default.
+// the board's fixed centre line.
 function clusterCenterX(key, people) {
   if (!key) return ORIGIN_X;
   const xs = key.split('|').map((pid) => people[pid]?.position?.x ?? ORIGIN_X);
@@ -645,23 +645,9 @@ function byCenter(a, b) {
   return lowestId(a) < lowestId(b) ? -1 : 1;
 }
 
-// Places one row's worth of clusters, each centred on whatever `centerFn`
-// says it wants (a cluster's own parents, or its own children — see the two
-// call sites in reflowAll below). Clusters are ordered left-to-right by that
-// same centre, then placed outward from it in that order; a cluster is only
-// ever nudged RIGHT of its ideal centre, and only when it would otherwise
-// overlap the cluster just placed to its left. Nudging left is never done —
-// that would either disturb the cluster before it or drift the row the same
-// way a naive left-to-right sweep used to (see the module-level comment on
-// findNearestFreeX). One empty lattice slot is left between adjacent
-// clusters so two branches read as visibly separate groups rather than one
-// continuous row.
-//
-// A cluster with an even number of members ends up half a slot right of its
-// own centre; keeping every card on a whole slot is worth more than
-// centring it perfectly. Mutates `people` in place — the accumulating
-// working copy every row of one reflowAll pass shares.
-function layoutRelativeRow(rowIds, gen, people, relationships, keyFn, centerFn) {
+// One row's people grouped into clusters by `keyFn`, left to right by the
+// centre `centerFn` gives each. Members keep the order they have in the row.
+function clustersInOrder(rowIds, people, relationships, keyFn, centerFn) {
   const clusters = new Map();
   rowIds.forEach((id) => {
     const key = keyFn(id, rowIds, people, relationships);
@@ -669,12 +655,29 @@ function layoutRelativeRow(rowIds, gen, people, relationships, keyFn, centerFn) 
     clusters.get(key).push(id);
   });
 
-  const ordered = [...clusters.entries()]
-    .map(([key, members]) => ({ members, centerX: centerFn(key, people) }))
+  return [...clusters.entries()]
+    .map(([key, members]) => ({ key, members, centerX: centerFn(key, people) }))
     .sort(byCenter);
+}
 
+// Places one row's worth of clusters, each centred on whatever `centerFn`
+// says it wants (a cluster's own parents, or its own children — see the two
+// call sites in reflowAll below). Clusters are ordered left-to-right by that
+// same centre, then placed outward from it in that order; a cluster is only
+// ever nudged RIGHT of its ideal centre, and only when it would otherwise
+// overlap the cluster just placed to its left. Nudging left is never done —
+// that would either disturb the cluster before it or make the row drift
+// sideways (see the module-level comment on findNearestFreeX). One empty
+// lattice slot is left between adjacent clusters so two branches read as
+// visibly separate groups rather than one continuous row.
+//
+// A cluster with an even number of members ends up half a slot right of its
+// own centre; keeping every card on a whole slot is worth more than
+// centring it perfectly. Mutates `people` in place — the accumulating
+// working copy every row of one reflowAll pass shares.
+function layoutRelativeRow(rowIds, gen, people, relationships, keyFn, centerFn) {
   let nextFreeSlot = -Infinity;
-  ordered.forEach(({ members, centerX }) => {
+  clustersInOrder(rowIds, people, relationships, keyFn, centerFn).forEach(({ members, centerX }) => {
     const half = Math.floor((members.length - 1) / 2);
     let firstSlot = nearestSlotIndex(centerX) - half;
     if (firstSlot < nextFreeSlot) firstSlot = nextFreeSlot;
@@ -704,19 +707,8 @@ function layoutRelativeRow(rowIds, gen, people, relationships, keyFn, centerFn) 
 // needed, AND each branch within it gets its own proportional share of any reserved slack —
 // reserving extra room never itself decentres anyone, at any depth.
 function layoutReservedRow(rowIds, gen, people, relationships, keyFn, centerFn, downWidths) {
-  const clusters = new Map();
-  rowIds.forEach((id) => {
-    const key = keyFn(id, rowIds, people, relationships);
-    if (!clusters.has(key)) clusters.set(key, []);
-    clusters.get(key).push(id);
-  });
-
-  const ordered = [...clusters.entries()]
-    .map(([key, members]) => ({ key, members, centerX: centerFn(key, people) }))
-    .sort(byCenter);
-
   let nextFreeSlot = -Infinity;
-  ordered.forEach(({ key, members, centerX }) => {
+  clustersInOrder(rowIds, people, relationships, keyFn, centerFn).forEach(({ key, members, centerX }) => {
     const reserved = downWidths.clusterWidth.get(`${gen}:${key}`) ?? members.length;
     const reservedHalf = Math.floor((reserved - 1) / 2);
     let firstSlot = nearestSlotIndex(centerX) - reservedHalf;
@@ -785,10 +777,10 @@ function layoutAnchorRow(rowIds, gen, people, relationships, downWidths) {
 // bottom-up: each cluster centred over its OWN children (clusterKeyByChildren /
 // clusterCenterXByChildren), who by then already have their final position — a row here is far
 // less prone to the same crowding, since its children were already spaced with room to spare, so
-// it keeps the simpler member-count reservation from before this change.
+// it uses a simpler reservation: each cluster's own member count.
 //
 // A hand-dragged (placed: true) card is not exempt here — Tidy rows is the
-// one thing that overrides a hand-drag, same as before this change.
+// one thing that overrides a hand-drag.
 export function reflowAll(graph) {
   const { generation } = computeGenerations(graph.people, graph.relationships);
   const { relationships } = graph;

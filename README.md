@@ -132,6 +132,7 @@ src/
     useConfirmQueue.js      Yes/no questions shown one at a time
     useToasts.js            Notification queue
     useMediaQuery.js        matchMedia wrapper (drawer on phones, rail on desktop)
+    useAutosave.js          Autosave to this browser, and several open tabs sharing one save
     useTreeCopies.js        Save a copy, Open a copy, and the backups kept in this browser
     useDriveSync.js         Optional Google Drive sync: sign-in, reconciliation, autosync
   components/
@@ -457,8 +458,8 @@ It's one undo step, or none if nothing moves.
 
 ## Kinds of parents
 
-A parent link is a birth, adoptive, step, foster, guardian or ward
-(legal guardian) link. Only birth links draw solid; the rest share the
+A parent link is a birth, adoptive, step, foster, guardian or legal
+guardian link. Only birth links draw solid; the rest share the
 lighter dashed line and one "Non-birth parent" entry in the key. Only birth
 parents count for the parent/child age warnings.
 

@@ -52,6 +52,23 @@ describe('editing a link from the person form (F1, F2)', () => {
     expect(onEditRelationship).toHaveBeenCalledWith('r1');
   });
 
+  it('a guardian link saved as "ward" is called Legal guardian, and stays that kind when edited (N8)', () => {
+    const link = { id: 'r1', kind: 'parent', a: 'a', b: 'b', type: 'ward' };
+    const people = { a: ann, b: ben };
+    const relationships = { r1: link };
+    const onConfirm = vi.fn();
+    const form = { open: true, mode: 'edit', initialPerson: ben, people, relationships, onEditRelationship: () => {} };
+    render(h(PersonModal, form));
+    expect(screen.getByRole('button', { name: /^Edit link: Legal guardian · Ann Lee/ })).toBeTruthy();
+    cleanup();
+
+    render(h(RelationshipModal, { open: true, personA: 'a', personB: 'b', people, relationships, editing: link, onConfirm }));
+    expect(screen.getByRole('option', { name: 'Legal guardian' }).selected).toBe(true);
+    expect(screen.getByRole('option', { name: 'Guardian' }).selected).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(onConfirm).toHaveBeenCalledWith('parent', 'a', 'b', { type: 'ward' });
+  });
+
   it('Escape in the link dialog closes it and keeps unsaved person edits', () => {
     const onCancelPerson = vi.fn();
     const onCancelLink = vi.fn();

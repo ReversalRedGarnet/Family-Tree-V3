@@ -83,7 +83,7 @@ export const PARENT_TYPES = [
   { id: 'step', label: 'Step parent' },
   { id: 'foster', label: 'Foster parent' },
   { id: 'guardian', label: 'Guardian' },
-  { id: 'ward', label: 'Legal guardian (their ward)' },
+  { id: 'ward', label: 'Legal guardian' },
 ];
 
 // ---- Line language ----
@@ -102,11 +102,9 @@ export const LINE_STYLES = {
   // parentSoft stays the lighter of the two parent blues, and is dashed.
   parent:     { color: '#0B8796', width: 2,   dash: null,     marker: 'none',        label: 'Parent and child' },
   // Covers every PARENT_TYPES entry except 'birth' — step, adoptive, foster,
-  // guardian and ward alike. Named generically on purpose: a fixed list here
-  // ("Step / adoptive") drifted out of sync with PARENT_TYPES once foster,
-  // guardian and ward were added, and would drift again the next time a
-  // type is. One label, derived from the same rule the line style itself
-  // uses (constants.js's `soft` check: type !== 'birth'), can't drift.
+  // guardian and ward alike. Named generically on purpose: a list of types here
+  // would go out of date whenever PARENT_TYPES changes. This follows the
+  // same rule the line style uses (type !== 'birth').
   parentSoft: { color: '#2F94A2', width: 2,   dash: [6, 4],   marker: 'none',        label: 'Non-birth parent' },
   sibling:    { color: '#7A9299', width: 2,   dash: [2, 5],   marker: 'none',        label: 'Siblings (full)' },
   // Same arch, same dash — only the colour differs, matching how parent
@@ -116,11 +114,8 @@ export const LINE_STYLES = {
   // link" at a glance, not a visually unrelated relationship.
   //
   // A deliberately different hue from `sibling`'s blue-grey, not just a
-  // lighter/darker version of it: #A8BEC4 (the original) only reached
-  // 1.85:1 against the board (fails the 3:1 non-text minimum) and 1.69:1
-  // against `sibling` itself (the two were barely distinguishable, for
-  // anyone, not only colour-blind readers). This muted indigo clears
-  // 12:1 against the board and 3.9:1 against `sibling`.
+  // lighter/darker version of it, so the two are easy to tell apart. This
+  // muted indigo clears 12:1 against the board and 3.9:1 against `sibling`.
   siblingSoft: { color: '#332F4D', width: 2,  dash: [2, 5],   marker: 'none',        label: 'Siblings (half / step / adopted)' },
   other:      { color: '#6F8990', width: 1.75, dash: [1, 5],  marker: 'none',        label: 'Other link' },
 };

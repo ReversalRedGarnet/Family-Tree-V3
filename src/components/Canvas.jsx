@@ -180,9 +180,7 @@ const Canvas = forwardRef(function Canvas(
   // One ref-callback per person id, created once and reused forever rather
   // than fresh on every render — PersonNode is memoized (see
   // personPropsAreEqual there), and a `registerRef` that changed identity
-  // every render would defeat that for every single card on every render,
-  // exactly the same way the inline onClick/onContextMenu closures below
-  // used to.
+  // every render would defeat that for every single card on every render.
   const registerRefCache = useRef(new Map());
   const getRegisterRef = useCallback((id) => {
     let fn = registerRefCache.current.get(id);
@@ -491,15 +489,12 @@ const Canvas = forwardRef(function Canvas(
     if (result.disarm) setArmed?.(false);
   }, []);
 
-  // Touch panning and pinch-zoom used to ride on Konva's own `draggable`
-  // Stage, but that also has to be off now (plain left-drag on empty canvas
-  // is the marquee gesture, mouse-side — see below), so both are done by
-  // hand here. A single finger on empty canvas pans; a second finger
-  // arriving kills that pan outright (stopDrag alone isn't enough once the
-  // Stage isn't Konva-draggable any more, but panRef itself needs clearing
-  // too, or the dropped-to-one-finger branch below would think a pan was
-  // already in flight) and starts a pinch instead, so the two gestures
-  // never fight over the same touch's movement.
+  // Touch panning and pinch-zoom are done by hand, because the Stage can't be
+  // Konva-draggable: Shift + drag on empty canvas has to draw a selection
+  // box. A single finger on empty canvas pans; a second finger arriving ends
+  // that pan (panRef needs clearing too, or the dropped-to-one-finger branch
+  // below would think a pan was already in flight) and starts a pinch
+  // instead, so the two gestures never fight over the same touch's movement.
   const handleTouchStart = useCallback(
     (e) => {
       const touches = e.evt.touches;
@@ -809,7 +804,7 @@ const Canvas = forwardRef(function Canvas(
   // Everything the card handlers below read, as of the latest render. The
   // handlers read it from here rather than closing over it, so they keep
   // one identity for the life of the board: PersonNode is memoised, and
-  // handlers that changed with every edit made every card re-render after
+  // handlers that changed with every edit would re-render every card after
   // every commit (AUDIT L16).
   const latest = useRef(null);
   latest.current = {

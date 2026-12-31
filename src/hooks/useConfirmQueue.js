@@ -3,8 +3,8 @@ import { useCallback, useRef, useState } from 'react';
 let nextId = 1;
 
 // Yes/no questions, shown one at a time. A question asked while another is
-// on screen waits its turn instead of replacing it (a Drive conflict
-// arriving mid-delete used to wipe the delete question away). A question
+// on screen waits its turn instead of replacing it (a Drive conflict can
+// arrive while a delete question is open, for example). A question
 // asked from inside an answer (the next "Also their child?" in a chain)
 // goes to the front, so a chain is never interrupted by an unrelated one.
 //

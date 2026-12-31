@@ -1,5 +1,56 @@
 # Family-Tree-V3 — Audit
 
+## Status of both audits (updated 2026-12-31)
+
+There have been two audits:
+
+- **First audit**, 2026-10-02, at `e5c2a94`: sections 0 to 5 and the appendix, plus F1–F17 found while fixing it. Those sections describe the app as it was then, so their line numbers, file sizes and test counts are old.
+- **Second audit**, 2026-12-31, at `828c6c9`: findings 1–22, in [their own section](#second-audit-2026-12-31) at the end. It also re-checked the first audit's fixes.
+
+### What's left
+
+| Item | State | What it would take |
+|---|---|---|
+| **21** Shared browser storage | **Open; needs a decision.** Every project site under one `github.io` address shares one storage area, so a script on any of them could read or erase the tree. | Give the app an address of its own: a custom domain, a separate GitHub organisation, or another host. Do it before turning on Drive sync, since Google sign-in is tied to the address. Trees don't move with the site: **Save a copy** before, **Open a copy** after. |
+| **N5** Large files | **Partly done.** Autosave and several-tabs handling moved out of `App.jsx` into `useAutosave` (`58986e8`); `useConfirmQueue` came earlier. `App.jsx` is still about 1,000 lines and `Canvas.jsx` about 1,500. | Left on purpose: splitting the Canvas drag and touch code risks breaking it for no visible gain. |
+| **N6** Long comments | **Partly done.** Comments that only told old history are trimmed (`885f4af`). | The Drive files weren't included. Trim when next changing them. |
+| **L8** Single-page PDF | **Kept.** A very large tree prints small. The README says so. | Larger paper or several pages, if wanted. |
+| **L4** Approximate years | **Kept.** Years are digits only, and the form and README say so. | An "approximate" tick box, if wanted. |
+| Major upgrades | **Not started.** React 19, Konva 10, Tailwind 4 and jsdom 31 are out. `npm audit` reports 0 vulnerabilities. | Separate work. React and react-konva have to move together. |
+
+**Not tested by either audit:** real Google sign-in and Drive (only a fake one), Safari, Firefox, physical phones, and an actual screen reader. Drive sync should be tried with a real client ID before it's relied on.
+
+### What's fixed
+
+Everything else in both audits is fixed.
+
+| First audit | Commit |
+|---|---|
+| C1, C2, M12, L13 | `d7ecd3b` |
+| H1, L7 | `0aad393` |
+| H2, H3, L6 | `b390fa2`, `450ce61`; the last case of H2 is finding 14 |
+| H4, L1, L2, L12 | `b8cc288` |
+| H5, L22 | `4e7accf` |
+| M1, M2, M3, L14, L15 | `d51ae2f` |
+| M4, M13, L9, L10, L11 | `333b8a7` |
+| M5, M14 | `c38c381` |
+| M6, M7, L5 | `450ce61` |
+| M8, M11, L21 | `ec3f03d` |
+| M9, L3, L18 | `4464c97` |
+| M10, L20 | `c317632`, `d83dce7`; pinning the actions is finding 22 |
+| L16, L17, N1–N4, N7 | `e6acd82`; the rest of N1 is F12, the rest of N3 is `bdba485` |
+| L19 | `920ffde` |
+| N8 | `9e13880` |
+| N9 | `c735a3a` (finding 17) |
+| N10, D1–D20 | The README rewrite, `a36ba80` |
+| F1–F13, F15–F17 | See [Found during fixes](#found-during-fixes) |
+
+The second audit's commits are listed with its findings.
+
+---
+
+## First audit (2026-10-02)
+
 Audited 2026-10-02 against commit `e5c2a94` (branch `main`, clean tree). Phase 1 was read-only: no source file was changed. Everything below was checked against the code, and most of it was also checked by running the app. "Confirmed" means I reproduced it. "Suspected" means I traced it in the code but could not run it, and each one says what would confirm it.
 
 **How I verified things**
@@ -428,7 +479,7 @@ In addition, "the first one is marked as ended" (README) can't be done. No UI ed
 | D19 | Running tests: "Vitest … unit tests …" (82-94) | Accurate, but CI never runs them (M10) | Add: "CI runs `npm test` before every deploy." (after M10) |
 | D20 | Project structure (98-136) | Omits the `*.test.js` files and `useDriveSync.test.js` | Add a line: "`src/**/*.test.js` — Vitest unit tests (layout, generations, validation, history, Drive decision and hook)" |
 
-**Applied in Phase 13.** The README was rewritten from this table, adjusted to what the fixes changed, and each statement re-checked against the code. D3 is still true only in part: M8 (Phase 11) wasn't done, so the README says Google's sign-in script loads on every visit. N10's Windows note is in the hosting section. The rewrite also corrected things this table didn't list: the tidy button is "Tidy the layout" and its algorithm had changed; the sidebar has no search; export templates are implemented; tests now include component tests.
+**Applied in Phase 13.** The README was rewritten from this table, adjusted to what the fixes changed, and each statement re-checked against the code. D3 was finished in Phase 11: Google's sign-in script now loads only when a Drive sign-in button is clicked. N10's Windows note is in the hosting section. The rewrite also corrected things this table didn't list: the tidy button is "Tidy the layout" and its algorithm had changed; the sidebar has no search; export templates are implemented; tests now include component tests.
 
 The rest of the README checks out against the code:
 - the visual-theme paragraph (cyan/white, rectangle = male, circle = female, ring/break/arch glyphs);
@@ -438,7 +489,7 @@ The rest of the README checks out against the code:
 - parent kinds, and sibling kinds apart from L1;
 - the duplicate-person rule;
 - add-child current-partner rule;
-- the once-per-session save-failure toast (confirmed in the browser);
+- the once-per-session save-failure toast (confirmed in the browser; since replaced, see finding 5);
 - the Drive setup and scope text;
 - template-independent line colours (verified in code; the only deviation is L11's marker fill).
 
@@ -564,7 +615,60 @@ New issues noticed while implementing the fixes. Logged here, and fixed only whe
 | F11 | Low | `src/components/PersonNode.jsx` `onDblClick` | A left click on a card followed quickly by a right-click on the same card opens **Edit person** (and no context menu): Konva counts any two clicks on the same shape within its double-click window as `dblclick`, whatever the button. Predates Phase 8. | Ignore `dblclick` unless `e.evt.button === 0`. **Fixed:** a card opens Edit on a double-click only when both presses were the primary button, so the right-click opens the menu (the Edit dialog used to cover the board before the menu event arrived). Double-tap is unchanged. |
 | F12 | Low | `tailwind.config.js` `colors.card` | Every `shadow-card` element (the zoom buttons, the empty-board card, the touch drop hint, the phone Menu button) draws a **white** shadow, so it's invisible. `colors.card` makes Tailwind also generate `shadow-card` as a shadow *colour* (`--tw-shadow-color:#fff; --tw-shadow: var(--tw-shadow-colored)`), emitted after the real box-shadow rule, so it wins. Seen in the built CSS during Phase 14. `colors.card` was meant to go as a dead token (N1), but removing it would make these shadows appear, so it was kept. | **Fixed:** `colors.card` is removed, and a test compiles each shadow class. The four elements now have the soft shadow they were meant to. |
 | F13 | Nit | `src/utils/names.js` `cardName` vs `formatName` | A person with a last name but no first name is "Unnamed Lee" on their card and in the people list, but "Lee" in dialogs, toasts and warnings. Phase 14 gave each version one shared helper instead of merging them, because merging changes what one side shows. | Pick one and use `formatName` everywhere. **Fixed:** `cardName` is gone. Cards and the people list now say "Lee" too; "Unnamed" is only for someone with no name at all. |
-| F14 | Nit | Phase 14 scope | Left alone in Phase 14 because they would change behaviour or aren't cleanup: N8 (guardian vs ward is a product decision), N9 (changes export file names), N5 and N6 (a large refactor and a comment rewrite), the duplicated cluster ordering in `layout.js` (N3; touches the placement algorithm), and N10 (a README note). | Schedule separately if wanted. |
+| F14 | Nit | Phase 14 scope | Left alone in Phase 14 because they would change behaviour or aren't cleanup: N5, N6, N8, N9, N10 and the duplicated cluster ordering in `layout.js` (N3). | **Done, apart from parts of N5 and N6 left on purpose:** see [What's left](#whats-left). The ordering is shared now (`bdba485`), with identical positions on 58,642 random trees. |
 | F15 | Medium | `src/components/Canvas.jsx` Space listener (regression from ae81197, F10) | Space + drag stopped panning whenever a control had focus, which is most of the time: clicking any sidebar button, or closing a dialog (focus returns to the button that opened it), leaves focus there. The F10 fix only marked Space as held when the board or nothing had focus, so the drag drew a selection box and releasing Space pressed the button. Found by checking out every commit since eecc6bf; nothing else regressed. Plain left-drag on empty board never panned (it's the selection box), and arrow keys never panned, in any of those commits. | **Fixed:** Space counts as held whatever has focus (except a text field or drop-down); a Space press on a focused button still presses it, unless a Space + drag pan happened, in which case the release is swallowed. Arrow keys now pan the board while nobody is in play (no selection, no keyboard ring), and still move between people otherwise. |
 | F16 | Low | `src/components/Canvas.jsx` `handleStageClick`, `handlePersonClick` | A right-click changes the selection before its menu opens: on empty board it clears the selection, and on a card it selects only that card. Konva reports a stage or card "click" for every mouse button, and both handlers act on it. Predates this work (kept as it was when left-drag panning arrived). Since "Select multiple" is now in the right-click menus, choosing it there always starts from no selection (empty board) or just that card; Shift+F10 and long-press keep the selection. Seen in the browser while checking the armed tool. | **Fixed:** only the main button and taps select a card, and `handleStageClick` is gone (it only ever handled the other buttons). Right-clicking one card with another selected offers **Link to {name}…** again. |
 | F17 | Nit | `src/components/Canvas.jsx` `BOARD_KEYS_HELP` | The board's screen-reader help still says "Arrow keys move between people and select them". Since the F15 fix the arrows pan the board while nobody is selected and there's no keyboard ring, and it doesn't mention Escape cancelling **Select multiple** either. Not changed now, because this round's README/hint update was limited to what the pan / click-menu / Select multiple work made wrong. | Reword to: arrows move between people while someone is selected, and pan otherwise. **Fixed:** the help now says arrows pan while nobody is selected or ringed (Shift pans further), move between people otherwise, and that Escape clears the selection and hides the ring so they pan again. Esc for **Select multiple** is left out: the armed tool's own hint chip says "Esc to cancel" and is announced. |
+
+---
+
+## Second audit (2026-12-31)
+
+Done at `828c6c9` and first reported in chat only. The built app was run in Chrome with a mouse and emulated touch; Drive was tested against a fake Google. Everything was reproduced except 21, which was suspected, and 22 and the Drive dot's colour, which were read from the code.
+
+Findings 2, 3 and 10 only matter once Drive sync is set up. It's off in the version that ships.
+
+| # | Sev | Finding | Result |
+|---|---|---|---|
+| 1 | High | Two open tabs overwrote each other's saves without a word. | **Fixed** `c0e5abb`: each tab picks up what the others save, and asks when both have changes. |
+| 2 | High | Drive uploaded the same tree about every 2.5 seconds, over whatever another device had saved. | **Fixed** `3344753`: only changes are uploaded, after checking whether Drive has changed. |
+| 3 | High | Escape on the Drive conflict question replaced Drive's tree for good. | **Fixed** `9d509da`: closing it means "Decide later", and Drive's version is kept as a backup before either choice. |
+| 4 | Medium | Backups couldn't be restored: nothing offered them again, and the app couldn't open the file it had downloaded. | **Fixed** `7fb0e66`: **Save a copy**, **Open a copy** and **Backups in this browser**. |
+| 5 | Medium | A failing autosave warned once, for 6 seconds, while the panel went on saying "Saved automatically". | **Fixed** `d568251`: a **Not saved** notice stays until a save succeeds. |
+| 6 | Medium | A right-click changed the selection first, so **Link to {name}…** wasn't offered (F16). | **Fixed** `29f696b`. |
+| 7 | Medium | **Tidy the layout** could hide one card exactly under another. | **Fixed** `8185548`. |
+| 8 | Medium | **Add a sibling** turned adoptive and step parents into birth parents. | **Fixed** `e32b806`, and `d4bc03a` for the types of the new sibling links. |
+| 9 | Medium | Escape or a click outside a form threw away what had been typed. | **Fixed** `93f7993`: it asks first. |
+| 10 | Medium | Signing out during an upload signed the person back in, and "Keep this device" could replace a file from a newer version of the app. | **Fixed** `dcf366e`. |
+| 11 | Low | On phones the board sat 24 px too low. | **Fixed** `fbb943d`. |
+| 12 | Low | Tapping a line opened its menu in the top-left corner. | **Fixed** `36fc1ea`. |
+| 13 | Low | Undoing an added person left them selected. | **Fixed** `e25e509`. |
+| 14 | Low | Adding a parent above hand-placed cards unpinned them and could move one sideways. | **Fixed** `49c6acf`. |
+| 15 | Low | A third birth parent, or partners who share both parents, was accepted with no warning. | **Fixed** `92b595e`: both show under **Worth a look**. |
+| 16 | Low | Exports kept the selected card's outline, long titles ran off the page, and an empty board could be exported. | **Fixed** `ed67b39`. |
+| 17 | Low | Names not in the Latin alphabet were dropped from export file names (N9). | **Fixed** `c735a3a`. |
+| 18 | Low | Accessibility gaps in the export dialog, radio choices, **Unlink** and the phone panel. | **Fixed** `6a08e20`. |
+| 19 | Low | A touch the system cancelled still opened the long-press menu. | **Fixed** `9fd9bbc`. |
+| 20 | Low | Large trees were slow, Tidy and loading most of all, at around 1,000 people. | **Fixed** `a310b0d`: links are looked up by person. |
+| 21 | Low | Every project site under the same `github.io` address shares browser storage. | **Open.** See [What's left](#whats-left). |
+| 22 | Low | GitHub Actions were pinned to tags, which can be moved to other code (the last part of L20). | **Fixed** `42af76e`: pinned to commits, and Dependabot proposes updates. |
+
+**Smaller things from the same audit**
+
+| Item | Result |
+|---|---|
+| Enter didn't save the person form | **Fixed** `21e7edb` |
+| The "Synced to Drive" dot had no colour | **Fixed** `beff968` |
+| A saved link to a name such as `constructor` passed the load checks | **Fixed** `7fb0e66` |
+| 12 packages flagged by `npm audit`, none of them used by the app people load | **Fixed** `6ec135a` |
+| Actions still running on Node 20 | **Fixed** `5bec348` |
+| README: wrong Node version and other outdated statements | **Fixed** `3585134`, and with the fixes above |
+
+**Found while fixing these**
+
+| Item | Result |
+|---|---|
+| A card drag the system cancelled still dropped the card | **Fixed** `5c7c966` |
+| The link dialog's **Fully biological** / **Other** didn't announce which was chosen | **Fixed** `e9240c7` |
+| A second **Tidy the layout** could still move cards | **Fixed** `9d1005c` |
+| **Add a sibling** assumed "full" when the parents didn't settle it | **Fixed** `f3ebef3`: the form asks |

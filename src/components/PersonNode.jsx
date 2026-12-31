@@ -48,8 +48,8 @@ function clipToShape(shape) {
 }
 
 // Konva calls any two clicks on the same card a double-click, whatever the
-// mouse button, so a click followed quickly by a right-click opened Edit
-// instead of the menu (AUDIT F11). Only two primary-button presses count.
+// mouse button, so a click followed quickly by a right-click would open
+// Edit instead of the menu (AUDIT F11). Only two primary-button presses count.
 export function isPrimaryDoubleClick(lastTwoButtons) {
   return lastTwoButtons.length === 2 && lastTwoButtons.every((button) => button === 0);
 }
@@ -112,8 +112,7 @@ function PersonNode({
     perfectDrawEnabled: false,
   };
 
-  // Both shapes are full-bleed (neither tapers like the old triangle did),
-  // so they share the same text metrics.
+  // Both shapes are full-bleed, so they share the same text metrics.
   //
   // The name gets a box exactly two lines tall: Konva only applies
   // `ellipsis` to text that has a height, and without one a long name
