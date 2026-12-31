@@ -343,7 +343,8 @@ opens **Add person here** / **Select multiple**, otherwise it clears the
 selection. Holding a finger still on a card or on the empty board for half a
 second opens the same menu a right-click does. Moving the finger first (to
 drag or pan), or putting down a second finger (to pinch), cancels it. So does
-the phone taking the touch over, for an incoming call or a system swipe.
+the phone taking the touch over, for an incoming call or a system swipe. If
+that happens while you're dragging a card, the card goes back where it was.
 
 ### Exporting
 

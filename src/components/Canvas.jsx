@@ -957,7 +957,7 @@ const Canvas = forwardRef(function Canvas(
   );
 
   const handleDragEnd = useCallback(
-    (personId, x, y, node) => {
+    (personId, x, y, node, evt) => {
       // A card can be dragged anywhere -- across rows, to reach someone to
       // link with or a line to drop onto -- but it only ever RESTS on its
       // own row. So whatever the drop turns out to be, every dragged card is
@@ -968,6 +968,10 @@ const Canvas = forwardRef(function Canvas(
       // at the point it was let go -- and a prop that ends up unchanged
       // (dropped back on its own spot) can't leave the node stranded there.
       const { people, onDropOverlap, onDropOnConnector, onMovePerson, onMoveMany } = latest.current;
+      // The system took the touch away mid-drag. Konva ends the drag just as
+      // it does for a lifted finger, but nobody let go of the card there, so
+      // it goes back where it started and nothing else happens.
+      const cancelled = evt?.type === 'touchcancel';
       putBackFromDragLayer();
       const group = groupDragRef.current;
       if (group && group.anchorId === personId) {
@@ -980,7 +984,7 @@ const Canvas = forwardRef(function Canvas(
         const dx = x - group.anchorStart.x;
         // A jitter of a pixel or two isn't a move, and shouldn't cost an
         // undo step.
-        if (Math.abs(dx) < 2) return;
+        if (cancelled || Math.abs(dx) < 2) return;
         const updates = { [personId]: { x } };
         group.others.forEach((o) => {
           updates[o.id] = { x: o.x + dx };
@@ -1002,6 +1006,7 @@ const Canvas = forwardRef(function Canvas(
         node.position({ x: origin.x, y: origin.y });
         node.getLayer()?.batchDraw();
       }
+      if (cancelled) return;
 
       // Both drop gestures are questions, not moves: a dialog opens and,
       // since nothing is committed, the board is left exactly as it was if

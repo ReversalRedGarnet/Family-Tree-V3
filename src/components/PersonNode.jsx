@@ -136,7 +136,7 @@ function PersonNode({
       dragDistance={3}
       onDragStart={(e) => onDragStart?.(person.id, e)}
       onDragMove={(e) => onDragMove(person.id, e.target.x(), e.target.y())}
-      onDragEnd={(e) => onDragEnd(person.id, e.target.x(), e.target.y(), e.target)}
+      onDragEnd={(e) => onDragEnd(person.id, e.target.x(), e.target.y(), e.target, e.evt)}
       onClick={(e) => onClick(person.id, e)}
       onTap={(e) => onClick(person.id, e)}
       onMouseDown={(e) => {
