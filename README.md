@@ -4,8 +4,8 @@ A browser-based whiteboard for building a family tree. It autosaves in this
 browser and can optionally sync to your own Google Drive; export a PNG or PDF
 to share it. There is no account to create and no backend of this app's own.
 
-Your tree stays in your browser unless you export it or turn on the optional
-Google Drive sync. Nothing is requested from Google until you click a Drive
+Your tree stays in your browser unless you export it, save a copy, or turn on
+the optional Google Drive sync. Nothing is requested from Google until you click a Drive
 sign-in button, and with Drive sync not set up (as shipped) the app never
 contacts Google at all. See [Google Drive sync](#google-drive-sync-optional)
 below.
@@ -47,7 +47,8 @@ against the board, in the app and in both export templates.
 
 ## Running it
 
-You need Node 22.12 or newer.
+You need Node 22.22.2 or newer in the 22 series, 24.15 or newer in the 24
+series, or 26 and up. The test tools set that minimum.
 
 ```bash
 npm install
@@ -77,8 +78,9 @@ Vitest, configured in `vite.config.js`. Most tests are plain unit tests of
 the logic in `src/utils/` (layout, generations, validation, history, storage
 and recovery, connectors, dates, export scaling, zoom and wheel handling,
 colour contrast) and of the hooks (`useFamilyTree`, `useDriveSync`,
-`useConfirmQueue`). A few render components in jsdom to check dialog
-stacking, focus, labels and the error screen.
+`useConfirmQueue`). Others render components, or the whole app with a
+stand-in for the board, in jsdom to check dialogs, focus, labels, saving,
+several open tabs, opening copies and the error screen.
 
 ## Hosting it on GitHub Pages
 
@@ -233,7 +235,8 @@ the dropped card is nudged to the nearest clear spot beside it.
 
 Cards you drag stay exactly where you put them. Nothing that happens later
 (adding people, new links, other collisions) moves them, except **Tidy the
-layout**, or a new link that changes their generation.
+layout**, or a new link that changes their generation. After either of those
+they count as placed automatically until you drag them again.
 
 - With several people selected, dragging one of them moves them all sideways
   together.
@@ -377,7 +380,13 @@ out where it would like to be:
 
 It takes the nearest free slot to that point. A tie goes to the slot nearer
 the board's centre line, so the board doesn't drift to one side as it grows.
-Adding someone never moves anyone already on the board.
+The new card never takes a spot someone already has. Adding someone can still
+move others, though:
+- a parent added above someone can move their family down a row. Cards may
+  then shift sideways to find room, including ones you dragged if they
+  changed row;
+- an automatically placed card that you dropped another card very close to
+  may move to its nearest free slot.
 
 Cards can still end up overlapping, for example after someone changes
 generation. Then the card that was placed automatically moves to its nearest
@@ -401,7 +410,7 @@ their partner's family. It then works out the layout like this:
   neighbours aside instead of being pulled off-centre.
 - Rows above are centred over their own children.
 
-It's one undo step, and does nothing if the board is already tidy.
+It's one undo step, or none if nothing moves.
 
 ## Partnerships
 
@@ -571,20 +580,25 @@ controls.
     is uploaded.
   - Otherwise (another device saved since, or this device has never synced
     with that file): you choose **Use Drive's version** or **Keep this
-    device**. The other side is overwritten. Undo can take it back right
-    after, but not once you reload.
+    device**. The other side is overwritten. Undo can bring back this
+    device's tree after **Use Drive's version**, until you reload. Nothing
+    brings back Drive's copy after **Keep this device**, and pressing
+    **Escape** on the question counts as **Keep this device**.
 - **Downloads are checked.** A downloaded tree goes through the same checks
   as a local save: a file from a different app version is refused, and
-  broken records are skipped.
+  broken records are skipped. **Keep this device** makes no such check: it
+  overwrites whatever is on Drive.
 - **Ongoing saves.** After that, every change is uploaded about 2.5 seconds
-  after you stop editing. A failed upload is retried a few times with
+  after you stop editing. While you're signed in, the app also keeps
+  uploading the same tree every few seconds when nothing has changed. A
+  failed upload is retried a few times with
   growing delays before an error is shown.
 
 ### What it doesn't do
 
 - **No real-time collaboration.** The comparison happens once, at sign-in.
-  Two devices editing at the same time will each overwrite the other's
-  uploads; nothing is merged.
+  Two devices signed in at the same time overwrite each other's uploads,
+  even if one of them is idle; nothing is merged.
 - **It doesn't rely on this device's clock.** Whether Drive has changed
   since this device last synced is judged by Drive's own save times, so a
   device whose clock is wrong can't misjudge it.
