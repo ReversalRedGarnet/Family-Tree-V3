@@ -14,7 +14,7 @@ export default function SaveNotice({ failed, blocked, onRetry, onDownloadOldCopy
   } else if (blocked) {
     message = 'Autosave is paused in this tab. Reload it to catch up with your other tab.';
   } else if (failed) {
-    message = "This browser won't store the tree. Your latest changes will be lost if you close this tab.";
+    message = "This browser won't store the tree. Your latest changes will be lost if you close this tab, unless you use Save a copy in the panel.";
     action = { label: 'Try again', onClick: onRetry };
   }
 

@@ -237,3 +237,31 @@ describe('moveSaveAside', () => {
     expect(full.getItem(KEY)).toBeNull();
   });
 });
+
+describe('ids that only look like people', () => {
+  const people = { a: { id: 'a', firstName: 'Ann' }, b: { id: 'b', firstName: 'Bob' } };
+
+  it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])('drops a link to "%s"', (name) => {
+    const out = sanitizeGraph({
+      people,
+      relationships: {
+        bad1: { kind: 'partner', a: 'a', b: name },
+        bad2: { kind: 'parent', a: name, b: 'a' },
+        ok: { kind: 'partner', a: 'a', b: 'b' },
+      },
+    });
+    expect(Object.keys(out.relationships)).toEqual(['ok']);
+    expect(out.droppedCount).toBe(2);
+  });
+
+  it('drops a person or link stored under "__proto__" instead of losing it uncounted', () => {
+    const raw = JSON.parse(
+      '{"people":{"a":{"firstName":"Ann"},"b":{"firstName":"Bob"},"__proto__":{"firstName":"X"}},' +
+        '"relationships":{"__proto__":{"kind":"partner","a":"a","b":"b"}}}'
+    );
+    const out = sanitizeGraph(raw);
+    expect(Object.keys(out.people)).toEqual(['a', 'b']);
+    expect(out.people.firstName).toBe(undefined);
+    expect(out.droppedCount).toBe(2);
+  });
+});

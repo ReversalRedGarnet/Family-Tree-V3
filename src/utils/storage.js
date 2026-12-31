@@ -1,12 +1,14 @@
 // Saves the tree to this browser only — no account, no server, no sync
 // across devices. That's the entire scope of "local save": surviving a
-// refresh or an accidentally closed tab, nothing more. Export is still the
-// only way to get a copy that outlives this browser's storage.
+// refresh or an accidentally closed tab, nothing more. "Save a copy" is the
+// way to get one that outlives this browser's storage and can be opened again.
 import { COLOR_THEMES, DEFAULT_GENDER, ORIGIN_X, TOP_MARGIN } from './constants';
 import { placeUnpositioned } from './layout';
 
 const STORAGE_KEY = 'family-tree/graph/v1';
 const BACKUP_PREFIX = `${STORAGE_KEY}/backup-`;
+// The tree that was on the board when a copy was last opened over it.
+const REPLACED_KEY = `${STORAGE_KEY}/replaced`;
 
 // Bumped only if the saved shape ever needs to change incompatibly. A save
 // with a different version is never loaded half-understood — it's kept
@@ -25,8 +27,8 @@ export function hasStorage() {
 
 // ---- Sanitising ----
 //
-// Everything that reaches state from outside (this browser's save, or a file
-// on Drive) goes through here first. Rendering assumes every person is an
+// Everything that reaches state from outside (this browser's save, an opened
+// copy, or a file on Drive) goes through here first. Rendering assumes every person is an
 // object with string names and a numeric position; one `null` entry used to
 // crash the board on every load, with no way back short of clearing site
 // data. Unknown extra fields are kept, so nothing written by a newer build is
@@ -63,6 +65,10 @@ function sanitizePerson(id, raw) {
 // graph that's safe to render, plus how many people and relationships had to
 // be dropped to get there — a relationship pointing at someone who doesn't
 // exist, a self-link, or an entry that isn't an object at all.
+//
+// Ids are looked up as own keys only: every object also answers to names like
+// "constructor", which are not people. "__proto__" can't be stored as a
+// plain key at all, so anything filed under it is dropped.
 export function sanitizeGraph(raw) {
   const rawPeople = isRecord(raw) ? raw.people : null;
   const rawRelationships = isRecord(raw) ? raw.relationships : null;
@@ -78,14 +84,22 @@ export function sanitizeGraph(raw) {
 
   const people = {};
   peopleEntries.forEach(([id, value]) => {
-    const person = id ? sanitizePerson(id, value) : null;
+    const person = id && id !== '__proto__' ? sanitizePerson(id, value) : null;
     if (person) people[id] = person;
     else droppedCount += 1;
   });
 
+  const isPerson = (id) => typeof id === 'string' && Object.hasOwn(people, id);
   const relationships = {};
   Object.entries(isRecord(rawRelationships) ? rawRelationships : {}).forEach(([id, rel]) => {
-    if (isRecord(rel) && typeof rel.kind === 'string' && people[rel.a] && people[rel.b] && rel.a !== rel.b) {
+    const usable =
+      id !== '__proto__' &&
+      isRecord(rel) &&
+      typeof rel.kind === 'string' &&
+      isPerson(rel.a) &&
+      isPerson(rel.b) &&
+      rel.a !== rel.b;
+    if (usable) {
       relationships[id] = { ...rel, id };
     } else {
       droppedCount += 1;
@@ -101,6 +115,21 @@ export function sanitizeGraph(raw) {
   const placed = placeUnpositioned({ people, relationships }, unpositioned);
 
   return { people: placed.people, relationships, droppedCount };
+}
+
+// Checks a save's text, wherever it came from:
+//   { status: 'ok', raw, people, relationships, droppedCount }
+//   { status: 'unreadable' | 'unsupported-version', raw }
+export function readSave(raw) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { status: 'unreadable', raw };
+  }
+  if (!isRecord(parsed)) return { status: 'unreadable', raw };
+  if (parsed.version !== SAVE_VERSION) return { status: 'unsupported-version', raw };
+  return { status: 'ok', raw, ...sanitizeGraph(parsed) };
 }
 
 // ---- Keeping an unreadable save aside ----
@@ -126,10 +155,6 @@ function backupRawSave(raw) {
   }
 }
 
-function keptAside(status, raw) {
-  return { status, raw, backupKey: backupRawSave(raw) };
-}
-
 // What's in this browser, and whether it can be used:
 //   { status: 'empty' }
 //   { status: 'ok', raw, people, relationships, droppedCount }
@@ -147,16 +172,8 @@ export function loadGraph() {
   }
   if (!raw) return { status: 'empty' };
 
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return keptAside('unreadable', raw);
-  }
-  if (!isRecord(parsed)) return keptAside('unreadable', raw);
-  if (parsed.version !== SAVE_VERSION) return keptAside('unsupported-version', raw);
-
-  return { status: 'ok', raw, ...sanitizeGraph(parsed) };
+  const save = readSave(raw);
+  return save.status === 'ok' ? save : { ...save, backupKey: backupRawSave(raw) };
 }
 
 export function saveGraph(graph) {
@@ -213,14 +230,97 @@ export function moveSaveAside({ force = false } = {}) {
   }
 }
 
-export function downloadRawSave(raw) {
+// `family-tree-2026-01-31.json`, dated by the person's own calendar.
+export function copyFileName(prefix = 'family-tree') {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${prefix}-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
+}
+
+export function downloadRawSave(raw, fileName = copyFileName('family-tree-backup')) {
   const blob = new Blob([raw], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `family-tree-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+// ---- Copies and kept backups ----
+
+// The same shape this browser's own save has, plus when it was made.
+export function serializeCopy({ people, relationships }) {
+  return JSON.stringify({ version: SAVE_VERSION, savedAt: new Date().toISOString(), people, relationships });
+}
+
+// Keeps the tree that's about to be replaced; only the latest one is kept.
+// Returns false if it couldn't be written, leaving any earlier one alone.
+export function backupReplacedGraph(graph) {
+  if (!hasStorage()) return false;
+  try {
+    window.localStorage.setItem(REPLACED_KEY, serializeCopy(graph));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const isBackupKey = (key) => key === REPLACED_KEY || String(key).startsWith(BACKUP_PREFIX);
+
+export function readBackup(key) {
+  if (!hasStorage() || !isBackupKey(key)) return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function deleteBackup(key) {
+  if (!hasStorage() || !isBackupKey(key)) return false;
+  try {
+    window.localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function describeBackup(raw) {
+  const save = readSave(raw);
+  if (save.status === 'unreadable') return "can't be read";
+  if (save.status === 'unsupported-version') return 'from a different version';
+  const count = Object.keys(save.people).length;
+  return `${count} ${count === 1 ? 'person' : 'people'}`;
+}
+
+// Every backup in this browser, the replaced tree first. Only that one can be
+// opened: the others were set aside because the app couldn't use them, or
+// crashed with them on the board.
+export function listBackups() {
+  if (!hasStorage()) return [];
+  let keys;
+  try {
+    keys = Object.keys(window.localStorage).filter(isBackupKey);
+  } catch {
+    return [];
+  }
+  const older = keys.filter((key) => key !== REPLACED_KEY).sort();
+  return [...keys.filter((key) => key === REPLACED_KEY), ...older].flatMap((key) => {
+    const raw = readBackup(key);
+    if (raw === null) return [];
+    const replaced = key === REPLACED_KEY;
+    const number = older.length > 1 ? ` ${older.indexOf(key) + 1}` : '';
+    return [
+      {
+        key,
+        replaced,
+        label: replaced ? 'The tree you replaced' : `The older save${number}`,
+        detail: describeBackup(raw),
+      },
+    ];
+  });
 }

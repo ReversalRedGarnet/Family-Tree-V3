@@ -466,3 +466,201 @@ describe('closing a form with unsaved changes', () => {
     expect(dialogTitles()).toEqual([]);
   });
 });
+
+describe('Save a copy and Open a copy', () => {
+  const REPLACED = 'family-tree/graph/v1/replaced';
+  const question = 'Open this copy?';
+  let downloads;
+  let refuse; // storage keys the browser refuses to write
+
+  beforeEach(() => {
+    downloads = [];
+    refuse = () => false;
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: (blob) => downloads.push({ blob }) && 'blob:x', revokeObjectURL: () => {} })
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+      downloads[downloads.length - 1].name = this.download;
+    });
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(key, value) {
+      if (refuse(key)) throw new DOMException('full', 'QuotaExceededError');
+      return real.call(this, key, value);
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const button = (name) => screen.getByRole('button', { name });
+  const onBoard = () => Object.values(canvas.props.people).map((p) => p.firstName).sort();
+  const namesIn = (raw) => Object.values(JSON.parse(raw).people).map((p) => p.firstName).sort();
+  const savedNames = () => namesIn(window.localStorage.getItem(KEY));
+  const copyOf = (people, relationships = {}) => JSON.stringify({ version: 1, people, relationships });
+  const oneCy = copyOf({ c: P('c', 'Cy', 360) });
+
+  async function openFile(text) {
+    const input = document.querySelector('input[type="file"]');
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [new File([text], 'copy.json', { type: 'application/json' })] } });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  }
+
+  it('Save a copy downloads the whole tree, and that file opens again as it was', async () => {
+    render(h(App));
+    fireEvent.click(button('Save a copy'));
+    expect(downloads[0].name).toMatch(/^family-tree-\d{4}-\d\d-\d\d\.json$/);
+    const before = canvas.props.people;
+    const text = await downloads[0].blob.text();
+
+    fireEvent.click(button('Clear the board'));
+    fireEvent.click(button('Clear board'));
+    expect(onBoard()).toEqual([]);
+    await openFile(text);
+    // Nothing on the board to lose, so nothing to ask.
+    expect(dialogTitles()).toEqual([]);
+    expect(canvas.props.people).toEqual(before);
+  });
+
+  it('asks before replacing a tree; Escape keeps it', async () => {
+    render(h(App));
+    await openFile(oneCy);
+    expect(dialogTitles()).toEqual([question]);
+    expect(screen.getByRole('dialog').textContent).toMatch(/1 person and 0 links.*2 people/);
+    expect(onBoard()).toEqual(['Ann', 'Bea']);
+
+    escape();
+    expect(dialogTitles()).toEqual([]);
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+    expect(window.localStorage.getItem(REPLACED)).toBe(null);
+  });
+
+  it('opening is one undo step, and keeps the replaced tree as a backup', async () => {
+    render(h(App));
+    await openFile(oneCy);
+    fireEvent.click(button('Open the copy'));
+    expect(dialogTitles()).toEqual([]);
+    expect(savedNames()).toEqual(['Cy']);
+    expect(namesIn(window.localStorage.getItem(REPLACED))).toEqual(['Ann', 'Bea']);
+
+    fireEvent.click(button('Undo'));
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+  });
+
+  it('the replaced tree can be opened again after a reload, with the same question', async () => {
+    const { unmount } = render(h(App));
+    await openFile(oneCy);
+    fireEvent.click(button('Open the copy'));
+    unmount();
+    render(h(App));
+    expect(onBoard()).toEqual(['Cy']);
+
+    fireEvent.click(button(/^Open the tree you replaced/));
+    expect(dialogTitles()).toEqual([question]);
+    fireEvent.click(button('Open the copy'));
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+    // Only the latest is kept.
+    expect(namesIn(window.localStorage.getItem(REPLACED))).toEqual(['Cy']);
+  });
+
+  it.each([
+    ['not JSON', 'hello', /couldn't be read/],
+    ['JSON that is not a tree', '[1,2]', /couldn't be read/],
+    ['another app version', '{"version":2,"people":{"z":{}}}', /different version/],
+    ['no people', '{"version":1,"people":{},"relationships":{}}', /no people/],
+  ])('refuses %s and says why, changing nothing', async (_, text, reason) => {
+    render(h(App));
+    const before = window.localStorage.getItem(KEY);
+    await openFile(text);
+    expect(dialogTitles()).toEqual([]);
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(onBoard()).toEqual(['Ann', 'Bea']);
+    expect(window.localStorage.getItem(KEY)).toBe(before);
+  });
+
+  it('counts the broken records it will skip', async () => {
+    render(h(App));
+    await openFile(copyOf({ c: P('c', 'Cy', 360), d: null }, { r: { kind: 'partner', a: 'c', b: 'constructor' } }));
+    expect(screen.getByRole('dialog').textContent).toMatch(/2 broken records/);
+    fireEvent.click(button('Open the copy'));
+    expect(onBoard()).toEqual(['Cy']);
+    expect(canvas.props.relationships).toEqual({});
+  });
+
+  it('Save a copy first downloads the current tree and leaves the question open', async () => {
+    render(h(App));
+    await openFile(oneCy);
+    fireEvent.click(button('Save a copy first'));
+    expect(namesIn(await downloads[0].blob.text())).toEqual(['Ann', 'Bea']);
+    expect(dialogTitles()).toEqual([question]);
+    expect(onBoard()).toEqual(['Ann', 'Bea']);
+  });
+
+  it("won't replace a tree it can't back up until a copy has been downloaded", async () => {
+    render(h(App));
+    refuse = (key) => key === REPLACED;
+    await openFile(oneCy);
+    fireEvent.click(button('Open the copy'));
+
+    expect(dialogTitles()).toEqual([question]);
+    expect(screen.getByText(/couldn't be backed up/)).toBeTruthy();
+    expect(button('Open the copy').disabled).toBe(true);
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+
+    fireEvent.click(button('Save a copy first'));
+    expect(downloads).toHaveLength(1);
+    expect(savedNames()).toEqual(['Ann', 'Bea']);
+    fireEvent.click(button('Open the copy'));
+    expect(savedNames()).toEqual(['Cy']);
+  });
+
+  it('a downloaded copy only counts for the tree it was made from', async () => {
+    render(h(App));
+    refuse = (key) => key === REPLACED;
+    await openFile(oneCy);
+    fireEvent.click(button('Save a copy first'));
+    // Another tab adds Eve while the question is open.
+    window.localStorage.setItem(KEY, copyOf({ a: P('a', 'Ann', 360), b: P('b', 'Bea', 562), e: P('e', 'Eve', 764) }));
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+    fireEvent.click(button('Open the copy'));
+    expect(onBoard()).toEqual(['Ann', 'Bea', 'Eve']);
+    expect(button('Open the copy').disabled).toBe(true);
+  });
+
+  it('Delete and Undo keys do nothing to the board behind the question', async () => {
+    render(h(App));
+    fireEvent.click(screen.getByRole('button', { name: /^Ann Lee/ }));
+    await openFile(oneCy);
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(dialogTitles()).toEqual([question]);
+  });
+
+  it("asks which to keep when another tab saved something this one hasn't seen", async () => {
+    render(h(App));
+    window.localStorage.setItem(KEY, copyOf({ z: P('z', 'Zed', 360) }));
+    await openFile(oneCy);
+    fireEvent.click(button('Open the copy'));
+    expect(dialogTitles()).toEqual(['This tree was changed in another tab']);
+    expect(savedNames()).toEqual(['Zed']);
+    fireEvent.click(button("Keep this tab's"));
+    expect(savedNames()).toEqual(['Cy']);
+  });
+
+  it('lists a save that was kept aside, to download or delete but not open', async () => {
+    window.localStorage.setItem(KEY, '{"version":1,"people":');
+    render(h(App));
+    expect(screen.queryByRole('button', { name: /^Open the/ })).toBe(null);
+    fireEvent.click(button(/^Download the older save/));
+    expect(await downloads[0].blob.text()).toBe('{"version":1,"people":');
+
+    const kept = () => Object.keys(window.localStorage).filter((k) => k.includes('/backup-'));
+    fireEvent.click(button(/^Delete the older save/));
+    expect(kept()).toHaveLength(1);
+    fireEvent.click(button('Delete backup'));
+    expect(kept()).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /older save/ })).toBe(null);
+  });
+});

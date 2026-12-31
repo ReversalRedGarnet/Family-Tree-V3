@@ -127,6 +127,7 @@ src/
     useConfirmQueue.js      Yes/no questions shown one at a time
     useToasts.js            Notification queue
     useMediaQuery.js        matchMedia wrapper (drawer on phones, rail on desktop)
+    useTreeCopies.js        Save a copy, Open a copy, and the backups kept in this browser
     useDriveSync.js         Optional Google Drive sync: sign-in, reconciliation, autosync
   components/
     Canvas.jsx              Konva board: pan/zoom, drag to move or link, selection box
@@ -140,6 +141,7 @@ src/
     ExportModal.jsx         Name, Look, PNG/PDF
     ContextMenu.jsx         The menus: right-click, long-press, or a click on empty board
     ConfirmDialog.jsx       Yes/no question
+    OpenCopyDialog.jsx      "Open this copy?", before one replaces a tree
     Modal.jsx               Shared dialog shell; only the top dialog takes keys
     Tooltip.jsx             Hover/focus tooltip and the (i) hint button
     SaveNotice.jsx          The "Not saved" notice, while autosave is failing or paused
@@ -156,7 +158,7 @@ src/
     boardPointer.js         What a click or drag on empty board does (pan, select, menu)
     longPress.js            Long-press detection for touch screens
     history.js              Undo/redo stack (50 steps)
-    storage.js              localStorage save, load checks, backups of unreadable saves
+    storage.js              localStorage save, load checks, copies and backups
     dates.js                Year parsing and date warnings
     names.js                Display names
     id.js                   Ids (crypto.randomUUID with a fallback)
@@ -469,8 +471,32 @@ elsewhere or by an older version.
 
 The tree autosaves to this browser's `localStorage` after every change, and
 reloads when you come back. Nothing leaves the browser this way, and it's not
-a backup: clearing the board or this site's data erases it. Export to keep a
-copy that outlives this browser.
+a backup: clearing the board or this site's data erases it. Use **Save a
+copy** to keep one that outlives this browser.
+
+### Save a copy, Open a copy
+
+**Save a copy** downloads `family-tree-YYYY-MM-DD.json`, with everyone, their
+links and their positions. It's a plain text file and includes your notes, so
+anyone who has it can read them. **Open a copy** reads one back, on this device
+or another.
+
+- An opened file goes through the same checks as the browser's own save. A file
+  that can't be read, comes from a different version of the app, or has nobody
+  in it is refused with a reason, and nothing changes. Broken records are
+  skipped and counted.
+- If there's anyone on the board, the app asks before replacing them, and
+  offers **Save a copy first**. **Escape** keeps the tree you have.
+- Opening is one Undo step. The tree it replaced is also kept in this browser,
+  under **Backups in this browser** in the sidebar, where you can open,
+  download or delete it. Only the latest replaced tree is kept.
+- If the tree can't be backed up (storage full, say), it isn't replaced until
+  you've saved a copy of it as it is now.
+
+**Backups in this browser** also lists saves the app set aside itself (see
+below), to download or delete.
+
+### When something goes wrong
 
 - **The app is open in more than one tab.** The tabs share one save, and each
   shows what the others save straight away (one Undo step). If two tabs both
@@ -565,7 +591,8 @@ controls.
 
 ## Deliberate simplifications
 
-- No GEDCOM, CSV or XML import, and no export besides PNG and PDF.
+- No GEDCOM, CSV or XML import, and no export besides PNG, PDF and the
+  app's own copy file.
 - A PDF is always a single A4 page, so a very large tree prints small.
 - Years only, as digits. No months, days or approximate dates.
 - **Add a child** links to the one current partner if there is exactly one.

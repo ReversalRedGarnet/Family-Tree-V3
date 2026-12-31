@@ -7,6 +7,7 @@ import ExportModal from './components/ExportModal';
 import ContextMenu from './components/ContextMenu';
 import ConfirmDialog from './components/ConfirmDialog';
 import { openModalCount } from './components/Modal';
+import OpenCopyDialog from './components/OpenCopyDialog';
 import SaveNotice from './components/SaveNotice';
 import ToastStack from './components/ToastStack';
 import Tooltip from './components/Tooltip';
@@ -15,6 +16,7 @@ import { useToasts } from './hooks/useToasts';
 import { useConfirmQueue } from './hooks/useConfirmQueue';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { useDriveSync } from './hooks/useDriveSync';
+import { useTreeCopies } from './hooks/useTreeCopies';
 import {
   validateRelationship,
   describeDeleteImpact,
@@ -290,6 +292,17 @@ export default function App() {
     // An empty board has nothing to lose.
     setSaveFailed(!ok && Object.keys(people).length > 0);
   }, [people, relationships, loadIssue, saveBlocked, saveRequest, checkOtherTabs]);
+
+  const copies = useTreeCopies({
+    graphRef,
+    replaceGraph,
+    pushToast,
+    askConfirm,
+    saveBlocked,
+    // Deleting a backup may have made room for a save that was failing.
+    onRoomFreed: retrySave,
+  });
+  const fileInputRef = useRef(null);
 
   const closeMenu = useCallback(() => setContextMenu(CLOSED_MENU), []);
   const nameOf = useCallback((id) => nameById(people, id), [people]);
@@ -897,6 +910,8 @@ export default function App() {
 
   // ---------- Keyboard ----------
 
+  const copyPending = Boolean(copies.pending);
+
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = document.activeElement?.tagName;
@@ -924,7 +939,7 @@ export default function App() {
       // blocked outright while any of these is open, not only while a text
       // field has focus.
       const modalOpen =
-        personModal.open || linkModal.open || Boolean(confirmState) || exportModal.open;
+        personModal.open || linkModal.open || Boolean(confirmState) || exportModal.open || copyPending;
       if (modalOpen) return;
 
       const mod = e.metaKey || e.ctrlKey;
@@ -950,6 +965,7 @@ export default function App() {
     linkModal.open,
     confirmState,
     exportModal.open,
+    copyPending,
   ]);
 
   const sidebar = (
@@ -968,6 +984,12 @@ export default function App() {
       onPersonMenu={handlePersonMenu}
       onLinkSelected={() => openLinkModal(selectedIds[0], selectedIds[1])}
       onRequestExport={() => setExportModal({ open: true, busy: false })}
+      onSaveCopy={copies.saveCopy}
+      onOpenCopy={() => fileInputRef.current?.click()}
+      backups={copies.backups}
+      onOpenBackup={(backup) => copies.openBackup(backup.key)}
+      onDownloadBackup={copies.downloadBackup}
+      onDeleteBackup={copies.requestDeleteBackup}
       onUndo={tree.undo}
       onRedo={tree.redo}
       canUndo={tree.canUndo}
@@ -1084,6 +1106,30 @@ export default function App() {
       />
 
       <ContextMenu {...contextMenu} onClose={closeMenu} />
+
+      {/* Behind "Open a copy". Here rather than in the panel, which a phone
+          can close while the file picker is up. */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        aria-label="Family tree file"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) copies.openFile(file);
+          e.target.value = ''; // so the same file can be picked again
+        }}
+      />
+
+      <OpenCopyDialog
+        copy={copies.pending}
+        currentPeople={people}
+        needsDownload={copies.needsDownload}
+        onOpen={copies.confirmOpen}
+        onSaveFirst={copies.saveCopy}
+        onCancel={copies.cancelOpen}
+      />
 
       <ConfirmDialog
         // A new question remounts the dialog, so focus starts on its Cancel
