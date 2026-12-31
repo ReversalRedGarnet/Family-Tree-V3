@@ -294,6 +294,20 @@ export default function App() {
   const closeMenu = useCallback(() => setContextMenu(CLOSED_MENU), []);
   const nameOf = useCallback((id) => nameById(people, id), [people]);
 
+  // The form stays open behind the question, so backing out loses nothing.
+  const confirmDiscard = useCallback(
+    (discard) =>
+      askConfirm({
+        title: 'Discard your changes?',
+        message: "What you've entered in this form hasn't been saved.",
+        danger: true,
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep editing',
+        onConfirm: discard,
+      }),
+    [askConfirm]
+  );
+
   // ---------- People ----------
 
   const openAddPerson = useCallback((pending) => {
@@ -1036,6 +1050,7 @@ export default function App() {
         relationships={relationships}
         onSave={handlePersonSave}
         onCancel={() => setPersonModal(CLOSED_PERSON)}
+        confirmDiscard={confirmDiscard}
         onRequestDelete={
           personModal.mode === 'edit' ? () => requestDeletePerson(personModal.editingId) : undefined
         }
@@ -1057,6 +1072,7 @@ export default function App() {
         error={linkModal.error}
         onConfirm={handleLinkConfirm}
         onCancel={() => setLinkModal(CLOSED_LINK)}
+        confirmDiscard={confirmDiscard}
       />
 
       <ExportModal

@@ -284,6 +284,9 @@ several.
   the form and what you've typed in it stay. With a menu open, Escape closes
   just the menu; with **Select multiple** waiting for its drag, it cancels just
   that; with nothing open, it clears the selection.
+- Closing a person or link form with **Escape**, the **×** or a click outside
+  asks first if you've changed anything in it. **Cancel** closes it straight
+  away.
 - **Tab** stays inside the top dialog.
 - When a dialog closes, focus goes back to whatever opened it.
 - Fields that have an (i) hint are labelled for screen readers, with the hint

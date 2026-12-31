@@ -349,3 +349,120 @@ describe('when the browser refuses to save', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('closing a form with unsaved changes', () => {
+  const question = 'Discard your changes?';
+  const firstName = () => screen.getByLabelText('First name');
+  const backdropOf = (title) => screen.getByRole('dialog', { name: title }).parentElement;
+  const openAdd = () => fireEvent.click(screen.getAllByRole('button', { name: 'Add person' })[0]);
+
+  it.each([
+    ['a click outside', () => fireEvent.mouseDown(backdropOf('Add a person'))],
+    ['Escape', escape],
+    ['the × button', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
+  ])('%s asks first, and Keep editing loses nothing', (_, close) => {
+    render(h(App));
+    openAdd();
+    fireEvent.change(firstName(), { target: { value: 'Dee' } });
+    close();
+    expect(dialogTitles()).toEqual(['Add a person', question]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(dialogTitles()).toEqual(['Add a person']);
+    expect(firstName().value).toBe('Dee');
+  });
+
+  it("a click outside doesn't take focus from the question it opens", () => {
+    render(h(App));
+    openAdd();
+    fireEvent.change(firstName(), { target: { value: 'Dee' } });
+    // fireEvent returns false when the default (moving focus to the page) is prevented.
+    expect(fireEvent.mouseDown(backdropOf('Add a person'))).toBe(false);
+    expect(document.activeElement.textContent).toBe('Keep editing');
+  });
+
+  it('Escape on the question itself keeps the form', () => {
+    render(h(App));
+    openAdd();
+    fireEvent.change(firstName(), { target: { value: 'Dee' } });
+    escape();
+    escape();
+    expect(dialogTitles()).toEqual(['Add a person']);
+    expect(firstName().value).toBe('Dee');
+  });
+
+  it('Discard closes the form and saves nothing', () => {
+    render(h(App));
+    act(() => canvas.props.onEditPerson('a'));
+    fireEvent.change(firstName(), { target: { value: 'Anna' } });
+    escape();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(dialogTitles()).toEqual([]);
+    expect(canvas.props.people.a.firstName).toBe('Ann');
+  });
+
+  it("doesn't ask when nothing changed, or when a change was put back", () => {
+    render(h(App));
+    openAdd();
+    escape();
+    expect(dialogTitles()).toEqual([]);
+
+    act(() => canvas.props.onEditPerson('a'));
+    fireEvent.change(firstName(), { target: { value: 'Anna' } });
+    fireEvent.change(firstName(), { target: { value: 'Ann' } });
+    escape();
+    expect(dialogTitles()).toEqual([]);
+  });
+
+  it("doesn't ask on Cancel, which already says it", () => {
+    render(h(App));
+    openAdd();
+    fireEvent.change(firstName(), { target: { value: 'Dee' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(dialogTitles()).toEqual([]);
+  });
+
+  it('the link dialog counts Swap as a change, and swapping back as none', () => {
+    render(h(App));
+    openLinkDialog();
+    fireEvent.click(screen.getByRole('radio', { name: /Parent and child/ }));
+    escape();
+    expect(dialogTitles()).toContain(question);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        version: 1,
+        people: { a: P('a', 'Ann', 360), b: P('b', 'Bea', 562) },
+        relationships: { r: { id: 'r', kind: 'parent', a: 'a', b: 'b', type: 'step' } },
+      })
+    );
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+    act(() => canvas.props.onDropOverlap('a', 'b'));
+    fireEvent.click(screen.getByRole('radio', { name: /Parent and child/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Swap' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Partners/ }));
+    escape();
+    expect(dialogTitles()).toContain(question);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Parent and child/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Swap' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Partners/ }));
+    escape();
+    expect(dialogTitles()).toEqual([]);
+  });
+
+  it('the link dialog asks too', () => {
+    render(h(App));
+    openLinkDialog();
+    fireEvent.change(screen.getByLabelText('Year started'), { target: { value: '1998' } });
+    escape();
+    expect(dialogTitles()).toEqual(['How are they related?', question]);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Year started').value).toBe('1998');
+    escape();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(dialogTitles()).toEqual([]);
+  });
+});

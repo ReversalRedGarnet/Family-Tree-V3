@@ -127,7 +127,11 @@ export default function Modal({ open, title, subtitle, onClose, size = 'md', chi
       ref={overlayRef}
       className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-[2px] sm:items-center sm:p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
+        if (e.target !== e.currentTarget) return;
+        // The rest of this press would move focus to the page, away from
+        // whatever closing just gave it to (a question, or the opener).
+        e.preventDefault();
+        onClose?.();
       }}
     >
       <div
