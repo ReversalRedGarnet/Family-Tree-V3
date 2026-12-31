@@ -635,6 +635,16 @@ function stableRowOrder(rowIds, originalPeople) {
   });
 }
 
+// Left-to-right order of a row's clusters: by the centre each one wants, then
+// by the lowest id in it. That id, and not the id of whoever is leftmost:
+// Tidy itself can change who is leftmost (it puts partners side by side), and
+// the next Tidy would then swap two clusters that share a centre.
+function byCenter(a, b) {
+  if (a.centerX !== b.centerX) return a.centerX - b.centerX;
+  const lowestId = ({ members }) => members.reduce((low, id) => (id < low ? id : low));
+  return lowestId(a) < lowestId(b) ? -1 : 1;
+}
+
 // Places one row's worth of clusters, each centred on whatever `centerFn`
 // says it wants (a cluster's own parents, or its own children — see the two
 // call sites in reflowAll below). Clusters are ordered left-to-right by that
@@ -661,16 +671,7 @@ function layoutRelativeRow(rowIds, gen, people, relationships, keyFn, centerFn) 
 
   const ordered = [...clusters.entries()]
     .map(([key, members]) => ({ members, centerX: centerFn(key, people) }))
-    .sort((a, b) => {
-      if (a.centerX !== b.centerX) return a.centerX - b.centerX;
-      // Same centre — order by whichever cluster's leftmost member would
-      // sort first, so the result never depends on Map iteration order.
-      const am = a.members[0];
-      const bm = b.members[0];
-      if (am < bm) return -1;
-      if (am > bm) return 1;
-      return 0;
-    });
+    .sort(byCenter);
 
   let nextFreeSlot = -Infinity;
   ordered.forEach(({ members, centerX }) => {
@@ -712,16 +713,7 @@ function layoutReservedRow(rowIds, gen, people, relationships, keyFn, centerFn, 
 
   const ordered = [...clusters.entries()]
     .map(([key, members]) => ({ key, members, centerX: centerFn(key, people) }))
-    .sort((a, b) => {
-      if (a.centerX !== b.centerX) return a.centerX - b.centerX;
-      // Same centre — order by whichever cluster's leftmost member would
-      // sort first, so the result never depends on Map iteration order.
-      const am = a.members[0];
-      const bm = b.members[0];
-      if (am < bm) return -1;
-      if (am > bm) return 1;
-      return 0;
-    });
+    .sort(byCenter);
 
   let nextFreeSlot = -Infinity;
   ordered.forEach(({ key, members, centerX }) => {
