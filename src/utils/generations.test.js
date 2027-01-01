@@ -7,6 +7,7 @@ import {
   childrenOf,
   partnersOf,
   activePartnersOf,
+  otherParentChoices,
   inferSiblingType,
   siblingGroupOf,
   planSiblingMerge,
@@ -444,5 +445,65 @@ describe('planNewSibling (Add a sibling)', () => {
     // Step siblings have no parent in common; adopted ones don't share a birth link.
     expect(plan('step', mum)).toEqual(['sibling ann: step']);
     expect(plan('adopted', mum)).toEqual(['parent mum: adoptive', 'sibling ann: adopted']);
+  });
+});
+
+describe('otherParentChoices (Add a child)', () => {
+  const board = people('ann', 'ben', 'cy', 'dan');
+  const partner = (id, b, status) => ({ id, kind: 'partner', a: 'ann', b, ...(status ? { status } : {}) });
+  const choices = (...rels) =>
+    otherParentChoices('ann', board, Object.fromEntries(rels.map((rel) => [rel.id, rel])));
+
+  it('has nobody to offer without a partner on the board', () => {
+    expect(choices()).toEqual({ options: [], preselectedId: null });
+    expect(choices(partner('r1', 'gone', 'together'))).toEqual({ options: [], preselectedId: null });
+  });
+
+  it('preselects the one current partner, and lists exes after them', () => {
+    expect(
+      choices(partner('r1', 'cy', 'divorced'), partner('r2', 'dan', 'separated'), partner('r3', 'ben', 'together'))
+    ).toEqual({
+      options: [
+        { id: 'ben', status: 'together' },
+        { id: 'dan', status: 'separated' },
+        { id: 'cy', status: 'divorced' },
+      ],
+      preselectedId: 'ben',
+    });
+  });
+
+  it('counts a partnership with no status as current, from either end of the link', () => {
+    const expected = { options: [{ id: 'ben', status: 'together' }], preselectedId: 'ben' };
+    expect(choices(partner('r1', 'ben'))).toEqual(expected);
+    expect(choices({ id: 'r1', kind: 'partner', a: 'ben', b: 'ann' })).toEqual(expected);
+  });
+
+  it.each(['separated', 'divorced', 'widowed'])('offers a %s partner without preselecting them', (status) => {
+    expect(choices(partner('r1', 'ben', status))).toEqual({ options: [{ id: 'ben', status }], preselectedId: null });
+  });
+
+  it('preselects nobody when two different people are current', () => {
+    const { options, preselectedId } = choices(partner('r1', 'ben', 'together'), partner('r2', 'cy'));
+    expect(options.map((o) => o.id)).toEqual(['ben', 'cy']);
+    expect(preselectedId).toBe(null);
+  });
+
+  it('lists someone divorced then remarried once, as current, whichever was added first', () => {
+    const expected = { options: [{ id: 'ben', status: 'together' }], preselectedId: 'ben' };
+    expect(choices(partner('r1', 'ben', 'divorced'), partner('r2', 'ben', 'together'))).toEqual(expected);
+    expect(choices(partner('r1', 'ben', 'together'), partner('r2', 'ben', 'divorced'))).toEqual(expected);
+  });
+
+  it('goes by the latest record when every one with the same person has ended', () => {
+    expect(choices(partner('r1', 'ben', 'divorced'), partner('r2', 'ben', 'widowed')).options).toEqual([
+      { id: 'ben', status: 'widowed' },
+    ]);
+  });
+
+  it('counts the same current partnership saved twice as one partner', () => {
+    expect(choices(partner('r1', 'ben', 'together'), partner('r2', 'ben', 'together'))).toEqual({
+      options: [{ id: 'ben', status: 'together' }],
+      preselectedId: 'ben',
+    });
   });
 });

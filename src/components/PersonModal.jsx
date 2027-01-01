@@ -10,7 +10,7 @@ import {
   SIBLING_TYPES,
 } from '../utils/constants';
 import { formatName } from '../utils/names';
-import { ApproxBox, FIELD, Label, RadioGroup, SiblingTypeField, YearInput } from './FormFields';
+import { ApproxBox, FIELD, Label, OtherParentField, RadioGroup, SiblingTypeField, YearInput } from './FormFields';
 
 // This form's fields also tint their placeholder text.
 const field = `${FIELD} placeholder:text-mist`;
@@ -90,6 +90,16 @@ function siblingNote({ name, parentName }, type) {
   return `Only one parent of ${name} is on the board. They'll be linked to ${parentName} as a birth child.`;
 }
 
+// What the chosen other parent means for the new child's links.
+function otherParentNote({ name, options }, chosenId, partnerGone) {
+  const other = options.find((option) => option.id === chosenId);
+  if (other) {
+    return `They'll be linked to ${name} and ${other.name} as their birth child. If either is a step, adoptive or other kind of parent, click the child's line afterwards to edit that link.`;
+  }
+  const only = `They'll be linked to ${name} only.`;
+  return partnerGone ? `The partner you had chosen is no longer listed for ${name}. ${only}` : only;
+}
+
 function formValues(person) {
   return {
     firstName: person?.firstName || '',
@@ -117,6 +127,14 @@ export default function PersonModal({
   // settle: { name, parentName } of the person they're a sibling of, and of
   // their one recorded parent, if any. The answer goes to onSave.
   siblingOf = null,
+  // Set when adding a child: { name, asks, options, preselectedId }. `name`
+  // is the parent the form was opened from. `asks` shows the question about
+  // the other parent, with `options` as [{ id, name, label }]. The answer, an
+  // id or null, goes to onSave.
+  childOf = null,
+  // Set once the person this parent, child or sibling was to be linked to is
+  // off the board: { name, kind }. Nothing can be saved until they're back.
+  goneRelative = null,
   onSave,
   onCancel,
   // Closing with unsaved changes, other than by Cancel, asks through this.
@@ -127,11 +145,13 @@ export default function PersonModal({
 }) {
   const [form, setForm] = useState({});
   const [siblingType, setSiblingType] = useState('full');
+  const [otherParentId, setOtherParentId] = useState(null);
   const additionalNamesId = useId();
   const yearHintId = useId();
   // What the form was last filled from, to tell the person's own edits
   // apart from changes made to the record while the form is open.
   const filledFromRef = useRef(null);
+  const preselectedId = childOf?.preselectedId ?? null;
 
   useEffect(() => {
     if (!open) {
@@ -144,6 +164,7 @@ export default function PersonModal({
     if (!previous || previous.id !== next.id) {
       setForm(next.values);
       setSiblingType('full');
+      setOtherParentId(preselectedId);
       return;
     }
     // Same person, changed underneath the open form (editing a link here to
@@ -156,7 +177,13 @@ export default function PersonModal({
       });
       return merged;
     });
-  }, [open, initialPerson]);
+  }, [open, initialPerson, preselectedId]);
+
+  // Another tab can take the chosen partner away. That reads as "Not
+  // recorded" and never as a different partner; if they come back, so does
+  // the answer.
+  const partnerGone = otherParentId !== null && !childOf?.options.some((option) => option.id === otherParentId);
+  const chosenParentId = partnerGone ? null : otherParentId;
 
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -187,7 +214,9 @@ export default function PersonModal({
   const close = () => {
     const start = filledFromRef.current?.values;
     const changed =
-      (siblingOf && siblingType !== 'full') || (start && Object.keys(start).some((key) => form[key] !== start[key]));
+      siblingType !== 'full' ||
+      (childOf && otherParentId !== preselectedId) ||
+      (start && Object.keys(start).some((key) => form[key] !== start[key]));
     if (changed) confirmDiscard(onCancel);
     else onCancel();
   };
@@ -196,7 +225,9 @@ export default function PersonModal({
   // rather than keeping a value nobody can see and then warning about it.
   const save = () => {
     const data = deceased ? form : { ...form, deathYear: '', deathYearApprox: false };
+    if (goneRelative) return;
     if (siblingOf) onSave(data, siblingType);
+    else if (childOf) onSave(data, chosenParentId);
     else onSave(data);
   };
 
@@ -209,7 +240,30 @@ export default function PersonModal({
       onSubmit={save}
       size="md"
     >
-      {siblingOf && (
+      {goneRelative && (
+        // Sticky, so it's seen wherever the form is scrolled to.
+        <p
+          role="alert"
+          className="sticky top-0 z-10 mb-4 rounded-xl border border-rose bg-white px-3 py-2.5 text-sm text-rose"
+        >
+          {goneRelative.name} is no longer on the board, so this {goneRelative.kind} can't be added. What you've typed is
+          still here. If {goneRelative.name} was deleted in another tab, press Undo there to bring them back, then add the{' '}
+          {goneRelative.kind}.
+        </p>
+      )}
+
+      {childOf?.asks && !goneRelative && (
+        <div className="mb-5 rounded-xl border border-cyan-soft bg-paper p-3.5">
+          <OtherParentField
+            options={childOf.options}
+            value={chosenParentId}
+            onChange={setOtherParentId}
+            note={otherParentNote(childOf, chosenParentId, partnerGone)}
+          />
+        </div>
+      )}
+
+      {siblingOf && !goneRelative && (
         <div className="mb-5 space-y-2 rounded-xl border border-cyan-soft bg-paper p-3.5">
           <SiblingTypeField
             label={`How is this person related to ${siblingOf.name}?`}
@@ -459,7 +513,8 @@ export default function PersonModal({
         </button>
         <button
           type="submit"
-          className="flex-1 rounded-xl bg-cyan-deep px-4 py-2.5 font-medium text-white transition-colors hover:bg-ink"
+          disabled={Boolean(goneRelative)}
+          className="flex-1 rounded-xl bg-cyan-deep px-4 py-2.5 font-medium text-white transition-colors hover:bg-ink disabled:cursor-not-allowed disabled:opacity-40"
         >
           {mode === 'edit' ? 'Save changes' : 'Add person'}
         </button>

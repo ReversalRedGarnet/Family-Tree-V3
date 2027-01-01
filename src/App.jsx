@@ -25,7 +25,7 @@ import {
   findDuplicatePerson,
 } from './utils/validation';
 import {
-  activePartnersOf,
+  otherParentChoices,
   planSiblingMerge,
   planNewSibling,
   newSiblingType,
@@ -35,7 +35,8 @@ import {
 } from './utils/generations';
 import { exportAsPng, exportAsPdf } from './utils/exportTree';
 import { formatName, nameById } from './utils/names';
-import { MOBILE_BREAKPOINT, exportThemeFor } from './utils/constants';
+import { formatLifespan } from './utils/dates';
+import { MOBILE_BREAKPOINT, PARTNER_STATUS, exportThemeFor } from './utils/constants';
 
 const CLOSED_MENU = { open: false, x: 0, y: 0, items: [] };
 const CLOSED_PERSON = { open: false, mode: 'add', editingId: null, pending: null };
@@ -60,6 +61,18 @@ function viewportCenterWorldX(stage) {
     return null;
   }
   return (width / 2 - x) / scale;
+}
+
+// The partners a new child's other parent is chosen from, as the form shows
+// them. Partners who share a name also get their years, to tell them apart.
+function labelPartners(options, people) {
+  const named = options.map((option) => ({ ...option, name: formatName(people[option.id]) }));
+  return named.map(({ id, status, name }) => {
+    const years = named.filter((other) => other.name === name).length > 1 ? formatLifespan(people[id]) : '';
+    const statusLabel =
+      status === 'together' ? 'Current partner' : PARTNER_STATUS.find((s) => s.id === status)?.label || 'Partner';
+    return { id, name, label: `${name}${years && ` (${years})`} · ${statusLabel}` };
+  });
 }
 
 export default function App() {
@@ -264,17 +277,39 @@ export default function App() {
     });
   }, [selectedIds, tree, pushToast, requestDeletePerson, nameOf, askConfirm, deleteImpactText]);
 
+  // Adding a parent, child or sibling of someone who has since gone from the
+  // board, which another tab can do while the form is open.
+  const goneRelative = useMemo(() => {
+    const { kind, relativeId, relativeName } = personModal.pending ?? {};
+    return relativeId && !people[relativeId] ? { name: relativeName, kind } : null;
+  }, [personModal.pending, people]);
+
   // Adding a sibling asks what kind only when the parents don't say.
   const siblingOf = useMemo(() => {
-    const id = personModal.pending?.siblingId;
-    if (!id || newSiblingType(id, relationships)) return null;
+    const { kind, relativeId: id } = personModal.pending ?? {};
+    if (kind !== 'sibling' || newSiblingType(id, relationships)) return null;
     const [parentId] = parentsOf(id, relationships);
     return { name: nameOf(id), parentName: parentId ? nameOf(parentId) : null };
   }, [personModal.pending, relationships, nameOf]);
 
-  // The actual write, once any duplicate question has been settled.
+  // Adding a child: who it's a child of, and who else could be a parent. Kept
+  // up to date with the board, which another tab can change meanwhile.
+  const childOf = useMemo(() => {
+    const { kind, relativeId, asks, preselectedId } = personModal.pending ?? {};
+    if (kind !== 'child') return null;
+    const { options } = otherParentChoices(relativeId, people, relationships);
+    return {
+      name: nameOf(relativeId),
+      asks,
+      options: labelPartners(options, people),
+      preselectedId,
+    };
+  }, [personModal.pending, people, relationships, nameOf]);
+
+  // The actual write, once any duplicate question has been settled. `answer`
+  // is the kind of sibling, or a new child's other parent (an id, or null).
   const commitPersonSave = useCallback(
-    (formData, siblingType) => {
+    (formData, answer) => {
       if (personModal.mode === 'edit') {
         tree.updatePerson(personModal.editingId, formData);
         setPersonModal(CLOSED_PERSON);
@@ -283,6 +318,17 @@ export default function App() {
       }
 
       const pending = personModal.pending || {};
+      const { relativeId } = pending;
+
+      // Another tab can have removed someone while the duplicate question was
+      // open. Nobody is added without a link that was asked for; the form is
+      // still open, and shows what changed.
+      const now = graphRef.current;
+      const refuse = (why) => pushToast(`${why}, so the ${pending.kind} wasn't added.`, 'warning', 6000);
+      if (relativeId && !now.people[relativeId]) {
+        refuse(`${pending.relativeName} is no longer on the board`);
+        return;
+      }
 
       // Whatever opened the form decides how the new person arrives linked
       // and who they want to sit near. It never picks a side: the slot
@@ -293,32 +339,38 @@ export default function App() {
       // that spot is the request.
       let opts = { x: pending.x };
 
-      if (pending.kind === 'child' && pending.parentIds?.length) {
-        buildLinks = (id) => pending.parentIds.map((parentId) => ({ kind: 'parent', a: parentId, b: id }));
+      if (pending.kind === 'child') {
+        const { options } = otherParentChoices(relativeId, now.people, now.relationships);
+        if (answer && !options.some((option) => option.id === answer)) {
+          refuse('The other parent you chose is no longer listed');
+          return;
+        }
+        const parentIds = answer ? [relativeId, answer] : [relativeId];
+        buildLinks = (id) => parentIds.map((parentId) => ({ kind: 'parent', a: parentId, b: id }));
         // Under the middle of its parents — both of them, when there are two.
-        opts = { anchorIds: pending.parentIds };
-      } else if (pending.kind === 'parent' && pending.childId) {
-        buildLinks = (id) => [{ kind: 'parent', a: id, b: pending.childId }];
+        opts = { anchorIds: parentIds };
+      } else if (pending.kind === 'parent') {
+        buildLinks = (id) => [{ kind: 'parent', a: id, b: relativeId }];
         // Directly above the child.
-        opts = { anchorIds: [pending.childId] };
-      } else if (pending.kind === 'sibling' && pending.siblingId) {
-        buildLinks = (id) => planNewSibling(pending.siblingId, id, siblingType, relationships);
+        opts = { anchorIds: [relativeId] };
+      } else if (pending.kind === 'sibling') {
+        buildLinks = (id) => planNewSibling(relativeId, id, answer, relationships);
         // Beside them. A spouse already sitting to the right sends the
         // sibling left, and vice versa, without either side being preferred.
-        opts = { anchorIds: [pending.siblingId] };
+        opts = { anchorIds: [relativeId] };
       }
 
       tree.addRelative(formData, buildLinks, opts);
       setPersonModal(CLOSED_PERSON);
       pushToast('Person added.', 'success', 2000);
     },
-    [personModal, tree, relationships, pushToast]
+    [personModal, tree, relationships, graphRef, pushToast]
   );
 
   // Catches the accidental second copy before it lands. The form stays open
   // behind the question, so backing out leaves the details there to edit.
   const handlePersonSave = useCallback(
-    (formData, siblingType) => {
+    (formData, answer) => {
       const editing = personModal.mode === 'edit';
       const duplicate = findDuplicatePerson(formData, people, editing ? personModal.editingId : null);
 
@@ -330,13 +382,13 @@ export default function App() {
           message: `${who} is already on the board with the same ${sameYear ? 'name, gender and year of birth' : 'name and gender, and the same or a close year of birth'}.\n\nIf these really are two different people, carry on — it's worth giving one of them a distinguishing detail so they're easy to tell apart later.`,
           confirmLabel: editing ? 'Save anyway' : 'Add anyway',
           onConfirm: () => {
-            commitPersonSave(formData, siblingType);
+            commitPersonSave(formData, answer);
           },
         });
         return;
       }
 
-      commitPersonSave(formData, siblingType);
+      commitPersonSave(formData, answer);
     },
     [personModal, people, commitPersonSave, askConfirm]
   );
@@ -614,11 +666,16 @@ export default function App() {
       if (!person) return;
       const partner = selectedIds.find((sid) => sid !== id);
 
-      // A child gets both parents automatically if there's exactly one
-      // CURRENT partner — helpful, but never required, and never assumed
-      // onto an ex just because they're still on the board somewhere.
-      const activePartners = activePartnersOf(id, relationships);
-      const parentIds = activePartners.length === 1 ? [id, activePartners[0]] : [id];
+      // The form asks who a child's other parent is, starting from the one
+      // CURRENT partner if there is exactly one. An ex is offered, but never
+      // assumed.
+      const { options: partners, preselectedId } = otherParentChoices(id, people, relationships);
+      const asks = partners.length > 0;
+      const childHint = preselectedId
+        ? `Linked to ${nameOf(preselectedId)} too, unless you change it.`
+        : 'You can choose the other parent.';
+      // The name is kept for saying who's missing, if another tab deletes them.
+      const relative = { relativeId: id, relativeName: nameOf(id) };
 
       setContextMenu({
         open: true,
@@ -638,16 +695,16 @@ export default function App() {
           { divider: true },
           {
             label: 'Add a parent',
-            onSelect: () => openAddPerson({ kind: 'parent', childId: id }),
+            onSelect: () => openAddPerson({ kind: 'parent', ...relative }),
           },
           {
             label: 'Add a child',
-            hint: activePartners.length === 1 ? `Linked to ${nameOf(activePartners[0])} too.` : undefined,
-            onSelect: () => openAddPerson({ kind: 'child', parentIds }),
+            hint: asks ? childHint : undefined,
+            onSelect: () => openAddPerson({ kind: 'child', ...relative, asks, preselectedId }),
           },
           {
             label: 'Add a sibling',
-            onSelect: () => openAddPerson({ kind: 'sibling', siblingId: id }),
+            onSelect: () => openAddPerson({ kind: 'sibling', ...relative }),
           },
           { divider: true },
           { label: 'Select multiple', onSelect: armSelect },
@@ -927,6 +984,8 @@ export default function App() {
         people={people}
         relationships={relationships}
         siblingOf={siblingOf}
+        childOf={childOf}
+        goneRelative={goneRelative}
         onSave={handlePersonSave}
         onCancel={() => setPersonModal(CLOSED_PERSON)}
         confirmDiscard={confirmDiscard}
