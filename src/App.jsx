@@ -324,9 +324,10 @@ export default function App() {
 
       if (duplicate) {
         const who = formatName(duplicate);
+        const sameYear = (duplicate.birthYear || '') === (formData.birthYear || '');
         askConfirm({
           title: editing ? 'That matches someone else' : 'You already added this person',
-          message: `${who} is already on the board with the same name, gender and year of birth.\n\nIf these really are two different people, carry on — it's worth giving one of them a distinguishing detail so they're easy to tell apart later.`,
+          message: `${who} is already on the board with the same ${sameYear ? 'name, gender and year of birth' : 'name and gender, and the same or a close year of birth'}.\n\nIf these really are two different people, carry on — it's worth giving one of them a distinguishing detail so they're easy to tell apart later.`,
           confirmLabel: editing ? 'Save anyway' : 'Add anyway',
           onConfirm: () => {
             commitPersonSave(formData, siblingType);

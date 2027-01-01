@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { decideSyncAction, buildMultipartBody, uploadAppDataFile } from './driveSync';
+import { decideSyncAction, buildMultipartBody, sameTree, uploadAppDataFile } from './driveSync';
 
 describe('decideSyncAction', () => {
   it('does nothing when both sides are empty', () => {
@@ -122,5 +122,17 @@ describe("uploadAppDataFile asks for Drive's clock (M11)", () => {
     expect(url.pathname.endsWith('/f1')).toBe(true);
     expect(url.searchParams.get('uploadType')).toBe('media');
     expect(url.searchParams.get('fields')).toBe('id,modifiedTime');
+  });
+});
+
+describe('sameTree: approximate years', () => {
+  const tree = (extra) => ({
+    people: { a: { id: 'a', firstName: 'Ann', birthYear: '1890', position: { x: 0, y: 0 }, ...extra } },
+    relationships: {},
+  });
+
+  it('a tick is a difference, but no tick and an explicit false are not', () => {
+    expect(sameTree(tree({ birthYearApprox: true }), tree())).toBe(false);
+    expect(sameTree(tree({ birthYearApprox: false }), tree())).toBe(true);
   });
 });

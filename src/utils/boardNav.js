@@ -135,7 +135,7 @@ export function arrowPanDelta(key, step) {
 // What the live region reads out for the current person.
 export function describePerson(person, selected) {
   if (!person) return '';
-  const lifespan = formatLifespan(person);
+  const lifespan = formatLifespan(person, 'about ');
   return [formatName(person), lifespan, person.living === false ? 'no longer living' : null, selected ? 'selected' : null]
     .filter(Boolean)
     .join(', ');

@@ -112,7 +112,7 @@ describe('editing a link from the person form (F1, F2)', () => {
 
     const hint = document.getElementById(birth.getAttribute('aria-describedby'));
     expect(hint.textContent).toMatch(/Digits only/);
-    expect(hint.textContent).toMatch(/Notes/);
+    expect(hint.textContent).toMatch(/tick Approximate/);
 
     fireEvent.click(screen.getByRole('radio', { name: 'Deceased' }));
     const death = screen.getByPlaceholderText('2011');
@@ -237,5 +237,57 @@ describe('Enter in a field saves the person form', () => {
     // Notes still takes as many new lines as you like.
     const notes = screen.getByPlaceholderText('Anything worth remembering about them.');
     expect(fireEvent.keyDown(notes, { key: 'Enter', repeat: true })).toBe(true);
+  });
+});
+
+describe('approximate years', () => {
+  const box = (which) => screen.getByRole('checkbox', { name: `${which} year is approximate` });
+  const open = (props) => {
+    const spies = { onSave: vi.fn(), onCancel: vi.fn(), confirmDiscard: vi.fn() };
+    render(h(PersonModal, { open: true, mode: 'add', people: {}, ...spies, ...props }));
+    return spies;
+  };
+
+  it('each year has its own box, greyed out while the year is blank', () => {
+    const { onSave } = open();
+    fireEvent.click(screen.getByRole('radio', { name: 'Deceased' }));
+    expect(box('Birth').disabled).toBe(true);
+    expect(box('Death').disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('Year of birth'), { target: { value: '1890' } });
+    expect(box('Birth').disabled).toBe(false);
+    expect(box('Death').disabled).toBe(true);
+    fireEvent.click(box('Birth'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ birthYear: '1890', birthYearApprox: true, deathYearApprox: false })
+    );
+  });
+
+  it('opens with the boxes as saved, and keeps a tick while the year is retyped', () => {
+    open({ mode: 'edit', initialPerson: { ...ann, birthYear: '1890', birthYearApprox: true } });
+    const year = screen.getByLabelText('Year of birth');
+    expect(box('Birth').checked).toBe(true);
+    fireEvent.change(year, { target: { value: '' } });
+    expect(box('Birth').checked).toBe(false);
+    fireEvent.change(year, { target: { value: '1891' } });
+    expect(box('Birth').checked).toBe(true);
+  });
+
+  it('marking someone alive drops the death year and its tick', () => {
+    const person = { ...ann, living: false, deathYear: '1950', deathYearApprox: true };
+    const { onSave } = open({ mode: 'edit', initialPerson: person });
+    expect(box('Death').checked).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: 'Alive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ deathYear: '', deathYearApprox: false }));
+  });
+
+  it('a tick alone counts as an unsaved change', () => {
+    const { confirmDiscard, onCancel } = open({ mode: 'edit', initialPerson: { ...ann, birthYear: '1890' } });
+    fireEvent.click(box('Birth'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(confirmDiscard).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });

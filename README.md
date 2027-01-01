@@ -16,7 +16,7 @@ A soft off-white board with a faint grid, in cyan and white. Each person is a
 card, shaped by gender (a rectangle for male, a circle for female) and
 outlined in a colour you pick. A card shows the name (up to two lines, then
 "…"; hover the name in the people list to see it in full) and "b. 1950" for
-someone living.
+someone living. An approximate year has "c." in front: "c. 1890".
 Someone who has died gets a grey card with a band along the bottom:
 "† 1921 – 1990".
 
@@ -143,7 +143,7 @@ src/
     Legend.jsx              The line key
     PersonModal.jsx         Add/edit a person; their links (Edit, Unlink); Delete
     RelationshipModal.jsx   Create or edit one link
-    FormFields.jsx          Field style, label, radio group, sibling type and year input shared by the dialogs
+    FormFields.jsx          Field style, label, radio group, sibling type, year input and Approximate box shared by the dialogs
     ExportModal.jsx         Name, Look, PNG/PDF
     ContextMenu.jsx         The menus: right-click, long-press, or a click on empty board
     ConfirmDialog.jsx       Yes/no question, with an optional "decide later"
@@ -166,7 +166,7 @@ src/
     longPress.js            Long-press detection for touch screens
     history.js              Undo/redo stack (50 steps)
     storage.js              localStorage save, load checks, copies and backups
-    dates.js                Year parsing and date warnings
+    dates.js                Year parsing, approximate years and date warnings
     names.js                Display names
     id.js                   Ids (crypto.randomUUID with a fallback)
     exportTree.js           PNG/PDF export
@@ -205,10 +205,13 @@ src/
 Only first name, last name, gender and living status are asked for up front;
 everything else is optional. Names are capped at 80 characters. Saving
 someone whose name, gender and year of birth match a person already on the
-board asks before adding them; the form stays open behind the question.
+board asks before adding them; the form stays open behind the question. If
+either year of birth is approximate, one within 10 years counts as a match
+(when editing, only if you changed the name, gender or year of birth).
 
-Years are digits only, like `1953`. The fields accept nothing else, so
-"c. 1890" or "1890s" can't be entered; an approximate year can go in Notes.
+Years are digits only, like `1953`; the fields accept nothing else. If a year
+of birth or death is a best guess, tick **Approximate** under it, and the card
+shows "c. 1890". Partnership years are always exact.
 
 ### Linking people
 
@@ -504,6 +507,10 @@ in the sidebar:
 - more than two birth parents;
 - partners who have the same two birth parents.
 
+An approximate year gets 10 years of leeway in the checks that compare years
+of birth and death, so they only warn if the years would still look wrong.
+A year in the future always warns.
+
 When the person form is set to Alive, any year of death is cleared on save, so
 the "living with a year of death" warning only comes from data saved
 elsewhere or by an older version.
@@ -663,7 +670,8 @@ controls.
 - No GEDCOM, CSV or XML import, and no export besides PNG, PDF and the
   app's own copy file.
 - A PDF is always a single A4 page, so a very large tree prints small.
-- Years only, as digits. No months, days or approximate dates.
+- Years only, as digits. No months or days, and no ranges or decades. Only
+  years of birth and death can be marked approximate.
 - **Add a child** links to the one current partner if there is exactly one.
   There's no picker for choosing among several.
 - The board's grid is a fixed CSS background rather than something that

@@ -127,8 +127,7 @@ export function SiblingTypeField({ label, hint, value, onChange, suggested }) {
 }
 
 // Years only. Strips anything that isn't a digit so the field can't hold
-// something the tree won't be able to read back. Approximate dates are
-// deliberately not supported (see YEAR_HINT in PersonModal).
+// something the tree won't be able to read back.
 export function YearInput({ value, onChange, placeholder, disabled, describedBy, className = FIELD }) {
   return (
     <input
@@ -142,5 +141,25 @@ export function YearInput({ value, onChange, placeholder, disabled, describedBy,
       onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 4))}
       className={className}
     />
+  );
+}
+
+// The "Approximate" box under a year. `name` is what a screen reader says,
+// since a form can have more than one. With no year there's nothing to mark,
+// but the choice is kept for when the year is typed again.
+export function ApproxBox({ name, year, checked, onChange }) {
+  const blank = !year;
+  return (
+    <label className={`mt-2 flex w-fit items-center gap-2 text-sm ${blank ? 'text-mist' : 'cursor-pointer text-ink'}`}>
+      <input
+        type="checkbox"
+        aria-label={name}
+        checked={!blank && Boolean(checked)}
+        disabled={blank}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-4 w-4 accent-cyan-deep"
+      />
+      Approximate
+    </label>
   );
 }

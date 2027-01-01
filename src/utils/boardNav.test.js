@@ -109,6 +109,11 @@ describe('describePerson', () => {
     );
     expect(describePerson(null, false)).toBe('');
   });
+
+  it('says "about" for an approximate year, not "c."', () => {
+    const bo = { firstName: 'Bo', living: false, birthYear: '1890', birthYearApprox: true, deathYear: '1950' };
+    expect(describePerson(bo, false)).toBe('Bo, about 1890 – 1950, no longer living');
+  });
 });
 
 describe('revealView', () => {

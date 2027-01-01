@@ -5,18 +5,21 @@ import { autoLayout, reflowAll, rowY, settleDroppedX } from '../utils/layout';
 import { generateId } from '../utils/id';
 import { loadGraph, clearSavedGraph } from '../utils/storage';
 import { applyCommit } from '../utils/history';
+import { tidyApprox } from '../utils/dates';
 
 const EMPTY_GRAPH = { people: {}, relationships: {} };
 
 function blankPerson(id, data = {}) {
-  return {
+  return tidyApprox({
     id,
     firstName: data.firstName || '',
     lastName: data.lastName || '',
     additionalNames: data.additionalNames || '',
     gender: data.gender || DEFAULT_GENDER,
     birthYear: data.birthYear || '',
+    birthYearApprox: data.birthYearApprox,
     deathYear: data.deathYear || '',
+    deathYearApprox: data.deathYearApprox,
     living: data.living !== false,
     occupation: data.occupation || '',
     notes: data.notes || '',
@@ -27,7 +30,7 @@ function blankPerson(id, data = {}) {
     // before it is ever rendered. Starting it on the centre line means an
     // unanchored card that finds the centre free stays exactly there.
     position: { x: ORIGIN_X, y: rowY(0) },
-  };
+  });
 }
 
 // A hand drop: the card keeps exactly the x it was dropped at (unless that
@@ -171,11 +174,10 @@ export function useFamilyTree() {
       commit((g) => {
         const current = g.people[id];
         if (!current) return g;
-        const changed = Object.keys(personData).some(
-          (key) => key !== 'id' && (current[key] ?? '') !== (personData[key] ?? '')
-        );
+        const next = tidyApprox({ ...current, ...personData, id });
+        const changed = Object.keys(personData).some((key) => (current[key] ?? '') !== (next[key] ?? ''));
         if (!changed) return g;
-        return { ...g, people: { ...g.people, [id]: { ...current, ...personData, id } } };
+        return { ...g, people: { ...g.people, [id]: next } };
       });
     },
     [commit]

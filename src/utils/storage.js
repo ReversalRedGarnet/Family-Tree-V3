@@ -3,6 +3,7 @@
 // refresh or an accidentally closed tab, nothing more. "Save a copy" is the
 // way to get one that outlives this browser's storage and can be opened again.
 import { COLOR_THEMES, DEFAULT_GENDER, ORIGIN_X, TOP_MARGIN } from './constants';
+import { tidyApprox } from './dates';
 import { placeUnpositioned } from './layout';
 
 const STORAGE_KEY = 'family-tree/graph/v1';
@@ -43,10 +44,8 @@ const asString = (value) => (typeof value === 'string' ? value : typeof value ==
 
 function sanitizePerson(id, raw) {
   if (!isRecord(raw)) return null;
-  const person = { ...raw, id };
-  STRING_FIELDS.forEach((field) => {
-    person[field] = asString(raw[field]);
-  });
+  const strings = Object.fromEntries(STRING_FIELDS.map((field) => [field, asString(raw[field])]));
+  const person = tidyApprox({ ...raw, id, ...strings });
   person.gender = typeof raw.gender === 'string' && raw.gender ? raw.gender : DEFAULT_GENDER;
   person.colorTheme = typeof raw.colorTheme === 'string' && raw.colorTheme ? raw.colorTheme : COLOR_THEMES[0].id;
   person.living = raw.living !== false;

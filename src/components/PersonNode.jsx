@@ -8,12 +8,12 @@ import {
   CARD_SUB_FONT_SIZE,
   CARD_TEXT_INSET,
   CARD_LIFESPAN_Y,
-  CARD_BAND_HEIGHT as BAND_HEIGHT,
   COLOR_THEMES,
   exportThemeFor,
+  memorialBand,
   shapeForGender,
 } from '../utils/constants';
-import { formatLifespan } from '../utils/dates';
+import { formatLifespan, isApprox } from '../utils/dates';
 import { formatName } from '../utils/names';
 
 const W = CARD_WIDTH;
@@ -86,6 +86,7 @@ function PersonNode({
 
   const name = formatName(person);
   const lifespan = formatLifespan(person);
+  const band = memorialBand(isCircle, isApprox(person, 'birthYear') || isApprox(person, 'deathYear'));
 
   const stroke = highlighted ? '#0EA5B7' : selected ? '#0B6E7C' : gone ? GONE_STROKE : theme;
   const shapeProps = {
@@ -200,15 +201,15 @@ function PersonNode({
         <Group clipFunc={clipToShape(shape)} listening={false}>
           <Rect
             x={-HALF_W}
-            y={HALF_H - BAND_HEIGHT}
+            y={HALF_H - band.height}
             width={HALF_W * 2}
-            height={BAND_HEIGHT}
+            height={band.height}
             fill={goneTone.band}
           />
           <Text
             text={lifespan ? `✝  ${lifespan}` : '✝'}
             x={-HALF_W}
-            y={HALF_H - BAND_HEIGHT + (isCircle ? 3.5 : 5)}
+            y={band.textY}
             width={HALF_W * 2}
             align="center"
             fontFamily={fontFamily}
