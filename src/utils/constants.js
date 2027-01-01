@@ -176,6 +176,14 @@ export const CARD_TEXT_INSET = 36; // total left + right margin for text on a ca
 export const CARD_LIFESPAN_Y = 4; // top of the lifespan line, from the card's centre
 export const CARD_BAND_HEIGHT = 20; // the memorial band along a deceased card's base
 
+// The band's height, and where its text starts from the card's centre. A
+// circle narrows towards its base, so the longer text of an approximate year
+// needs a slightly taller band to sit higher up, where there's room for it.
+export function memorialBand(isCircle, hasApproxYear) {
+  const height = CARD_BAND_HEIGHT + (isCircle && hasApproxYear ? 4 : 0);
+  return { height, textY: CARD_HEIGHT / 2 - height + (isCircle ? 3.5 : 5) };
+}
+
 // ---- Board ----
 // Empty space kept round the tree when fitting it on screen or exporting.
 export const BOARD_PADDING = 140;

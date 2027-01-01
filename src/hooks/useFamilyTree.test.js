@@ -255,3 +255,47 @@ describe('hand-placed cards when their row changes (14)', () => {
     expectPinned(0);
   });
 });
+
+describe('approximate years', () => {
+  beforeEach(() => window.localStorage.clear());
+
+  const add = (data) => {
+    const { result } = renderHook(() => useFamilyTree());
+    let id;
+    act(() => {
+      id = result.current.addRelative(data);
+    });
+    return { result, id, save: (patch) => act(() => result.current.updatePerson(id, patch)) };
+  };
+
+  it('are kept on a new person only when ticked', () => {
+    const { result, id } = add({ firstName: 'Ann', birthYear: '1890', birthYearApprox: true, deathYearApprox: false });
+    expect(result.current.people[id].birthYearApprox).toBe(true);
+    expect(result.current.people[id]).not.toHaveProperty('deathYearApprox');
+  });
+
+  it('an unticked box on an older person is not a change', () => {
+    const { result, id, save } = add({ firstName: 'Ann', birthYear: '1890' });
+    const before = result.current.people[id];
+    save({ firstName: 'Ann', birthYear: '1890', birthYearApprox: false, deathYearApprox: false });
+    expect(result.current.people[id]).toBe(before);
+  });
+
+  it('ticking, and unticking, are each one undo step', () => {
+    const { result, id, save } = add({ firstName: 'Ann', birthYear: '1890' });
+    save({ birthYearApprox: true });
+    expect(result.current.people[id].birthYearApprox).toBe(true);
+    save({ birthYearApprox: false });
+    expect(result.current.people[id]).not.toHaveProperty('birthYearApprox');
+    act(() => result.current.undo());
+    expect(result.current.people[id].birthYearApprox).toBe(true);
+    act(() => result.current.undo());
+    expect(result.current.people[id]).not.toHaveProperty('birthYearApprox');
+  });
+
+  it('a tick goes when its year does', () => {
+    const { result, id, save } = add({ firstName: 'Ann', birthYear: '1890', birthYearApprox: true });
+    save({ birthYear: '', birthYearApprox: true });
+    expect(result.current.people[id]).not.toHaveProperty('birthYearApprox');
+  });
+});

@@ -5,7 +5,7 @@
 // Drive hook (so a Drive conflict question can be made to arrive on cue).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement as h } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 const drive = vi.hoisted(() => ({
   state: {
@@ -900,5 +900,31 @@ describe('Add a sibling asks which kind when the parents don\'t settle it', () =
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Ann Lee' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add a sibling' }));
     expect(screen.getByRole('radio', { name: 'Fully biological' }).getAttribute('aria-checked')).toBe('true');
+  });
+});
+
+describe('duplicates with approximate years', () => {
+  const add = (year) => {
+    const people = { a: { ...P('a', 'Ann', 360), birthYear: '1890', birthYearApprox: true } };
+    window.localStorage.setItem(KEY, JSON.stringify({ version: 1, people, relationships: {} }));
+    render(h(App));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' })[0]);
+    const form = within(screen.getByRole('dialog', { name: 'Add a person' }));
+    fireEvent.change(form.getByLabelText('First name'), { target: { value: 'Ann' } });
+    fireEvent.change(form.getByLabelText('Last name'), { target: { value: 'Lee' } });
+    fireEvent.click(form.getByRole('radio', { name: 'Female' }));
+    fireEvent.change(form.getByLabelText('Year of birth'), { target: { value: year } });
+    fireEvent.click(form.getByRole('button', { name: 'Add person' }));
+  };
+
+  it('asks about a close year, and says it is close', () => {
+    add('1893');
+    expect(dialogTitles()).toContain('You already added this person');
+    expect(screen.getByText(/the same or a close year of birth/)).toBeTruthy();
+  });
+
+  it('keeps the plain wording for the same year', () => {
+    add('1890');
+    expect(screen.getByText(/the same name, gender and year of birth/)).toBeTruthy();
   });
 });

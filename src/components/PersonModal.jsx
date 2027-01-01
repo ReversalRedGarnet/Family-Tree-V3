@@ -10,7 +10,7 @@ import {
   SIBLING_TYPES,
 } from '../utils/constants';
 import { formatName } from '../utils/names';
-import { FIELD, Label, RadioGroup, SiblingTypeField, YearInput } from './FormFields';
+import { ApproxBox, FIELD, Label, RadioGroup, SiblingTypeField, YearInput } from './FormFields';
 
 // This form's fields also tint their placeholder text.
 const field = `${FIELD} placeholder:text-mist`;
@@ -80,9 +80,7 @@ function labelFor(rel, otherName) {
   return `${rel.label || 'Other'} · ${otherName}`;
 }
 
-// Approximate dates are deliberately not supported; the hint below each
-// year field says so, and where to put a "circa" instead.
-const YEAR_HINT = 'Digits only, like 1953. Not sure? Give your best guess, or leave it blank and write "about 1890" in Notes.';
+const YEAR_HINT = 'Digits only, like 1953. Not sure? Give your best guess and tick Approximate, or leave it blank.';
 
 // What the chosen kind of sibling will do with the one parent on record.
 function siblingNote({ name, parentName }, type) {
@@ -99,7 +97,9 @@ function formValues(person) {
     additionalNames: person?.additionalNames || '',
     gender: person?.gender || DEFAULT_GENDER,
     birthYear: person?.birthYear || '',
+    birthYearApprox: person?.birthYearApprox === true,
     deathYear: person?.deathYear || '',
+    deathYearApprox: person?.deathYearApprox === true,
     living: person?.living !== false,
     occupation: person?.occupation || '',
     notes: person?.notes || '',
@@ -195,7 +195,7 @@ export default function PersonModal({
   // The year of death is hidden while they're marked alive. Saving drops it,
   // rather than keeping a value nobody can see and then warning about it.
   const save = () => {
-    const data = deceased ? form : { ...form, deathYear: '' };
+    const data = deceased ? form : { ...form, deathYear: '', deathYearApprox: false };
     if (siblingOf) onSave(data, siblingType);
     else onSave(data);
   };
@@ -290,19 +290,27 @@ export default function PersonModal({
           />
         </div>
 
-        <label className="block">
-          <Label>Year of birth</Label>
-          <YearInput
-            value={form.birthYear}
-            onChange={(v) => set('birthYear', v)}
-            placeholder="1953"
-            describedBy={yearHintId}
-            className={field}
+        <div>
+          <label className="block">
+            <Label>Year of birth</Label>
+            <YearInput
+              value={form.birthYear}
+              onChange={(v) => set('birthYear', v)}
+              placeholder="1953"
+              describedBy={yearHintId}
+              className={field}
+            />
+          </label>
+          <ApproxBox
+            name="Birth year is approximate"
+            year={form.birthYear}
+            checked={form.birthYearApprox}
+            onChange={(v) => set('birthYearApprox', v)}
           />
-          <span id={yearHintId} className="mt-1 block text-xs leading-snug text-mist">
+          <p id={yearHintId} className="mt-1 text-xs leading-snug text-mist">
             {YEAR_HINT}
-          </span>
-        </label>
+          </p>
+        </div>
 
         <label className="block">
           <Label>Occupation</Label>
@@ -351,19 +359,27 @@ export default function PersonModal({
 
       {deceased && (
         <Zone eyebrow="If applicable">
-          <label className="block">
-            <Label>Year of death</Label>
-            <YearInput
-              value={form.deathYear}
-              onChange={(v) => set('deathYear', v)}
-              placeholder="2011"
-              describedBy={`${yearHintId}-death`}
-              className={field}
+          <div>
+            <label className="block">
+              <Label>Year of death</Label>
+              <YearInput
+                value={form.deathYear}
+                onChange={(v) => set('deathYear', v)}
+                placeholder="2011"
+                describedBy={`${yearHintId}-death`}
+                className={field}
+              />
+            </label>
+            <ApproxBox
+              name="Death year is approximate"
+              year={form.deathYear}
+              checked={form.deathYearApprox}
+              onChange={(v) => set('deathYearApprox', v)}
             />
-            <span id={`${yearHintId}-death`} className="mt-1 block text-xs leading-snug text-mist">
+            <p id={`${yearHintId}-death`} className="mt-1 text-xs leading-snug text-mist">
               {YEAR_HINT}
-            </span>
-          </label>
+            </p>
+          </div>
         </Zone>
       )}
 

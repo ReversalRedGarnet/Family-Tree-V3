@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadGraph, saveGraph, sanitizeGraph, moveSaveAside, readRawSave, SAVE_VERSION } from './storage';
+import { loadGraph, saveGraph, sanitizeGraph, moveSaveAside, readRawSave, readSave, serializeCopy, SAVE_VERSION } from './storage';
 import { CARD_WIDTH, ORIGIN_X, SLOT_STEP, TOP_MARGIN } from './constants';
 import { rowY } from './layout';
 
@@ -263,5 +263,28 @@ describe('ids that only look like people', () => {
     expect(Object.keys(out.people)).toEqual(['a', 'b']);
     expect(out.people.firstName).toBe(undefined);
     expect(out.droppedCount).toBe(2);
+  });
+});
+
+describe('approximate years in a save', () => {
+  const load = (person) => sanitizeGraph({ people: { a: person }, relationships: {} }).people.a;
+
+  it('survive a copy, at the save version older builds can open', () => {
+    const person = load({ birthYear: '1890', birthYearApprox: true, deathYear: '1950', deathYearApprox: true });
+    const raw = serializeCopy({ people: { a: person }, relationships: {} });
+    expect(JSON.parse(raw).version).toBe(1);
+    expect(readSave(raw).people.a).toMatchObject({ birthYearApprox: true, deathYearApprox: true });
+  });
+
+  it('are not added to an older save', () => {
+    const person = load({ birthYear: '1890', deathYear: '1950' });
+    expect(person).not.toHaveProperty('birthYearApprox');
+    expect(person).not.toHaveProperty('deathYearApprox');
+  });
+
+  it('drop a flag that is not true, or has no year', () => {
+    const person = load({ birthYear: '1890', birthYearApprox: 'true', deathYear: '', deathYearApprox: true });
+    expect(person).not.toHaveProperty('birthYearApprox');
+    expect(person).not.toHaveProperty('deathYearApprox');
   });
 });

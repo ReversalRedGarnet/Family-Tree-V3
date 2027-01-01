@@ -374,3 +374,43 @@ describe('collectTreeWarnings: parents that look wrong (15)', () => {
     expect(warnings({ ...siblings, r4: parent('bob', 'dee', 'step'), p1 })).toEqual([]);
   });
 });
+
+describe('findDuplicatePerson: approximate years', () => {
+  const jane = (birthYear, approx, extra = {}) => ({
+    firstName: 'Jane',
+    lastName: 'Doe',
+    gender: 'female',
+    birthYear,
+    ...(approx && { birthYearApprox: true }),
+    ...extra,
+  });
+  const board = (...list) => Object.fromEntries(list.map((p, i) => [`p${i}`, { ...p, id: `p${i}` }]));
+
+  it('matches within 10 years when either year is approximate', () => {
+    expect(findDuplicatePerson(jane('1893'), board(jane('1890', true)))?.id).toBe('p0');
+    expect(findDuplicatePerson(jane('1880', true), board(jane('1890')))?.id).toBe('p0');
+    expect(findDuplicatePerson(jane('1879', true), board(jane('1890', true)))).toBeNull();
+    expect(findDuplicatePerson(jane('1893'), board(jane('1890')))).toBeNull();
+  });
+
+  it('never matches a blank year with a year', () => {
+    expect(findDuplicatePerson(jane(''), board(jane('1890', true)))).toBeNull();
+    expect(findDuplicatePerson(jane('5', true), board(jane('')))).toBeNull();
+  });
+
+  it('prefers the same year over a close one', () => {
+    expect(findDuplicatePerson(jane('1893', true), board(jane('1890', true), jane('1893')))?.id).toBe('p1');
+  });
+
+  it('on an edit, a close match counts only if who they are changed', () => {
+    const people = board(jane('1890', true), jane('1893'));
+    expect(findDuplicatePerson(jane('1893', false, { notes: 'New' }), people, 'p1')).toBeNull();
+    expect(findDuplicatePerson(jane('1894'), people, 'p1')?.id).toBe('p0');
+    expect(findDuplicatePerson(jane('1893', true), people, 'p1')?.id).toBe('p0');
+  });
+
+  it('on an edit, the same year still counts every time', () => {
+    const people = board(jane('1890', true), jane('1890'));
+    expect(findDuplicatePerson(jane('1890'), people, 'p1')?.id).toBe('p0');
+  });
+});

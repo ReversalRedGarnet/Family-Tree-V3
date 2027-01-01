@@ -15,7 +15,7 @@ There have been two audits:
 | **N5** Large files | **Partly done.** Autosave and several-tabs handling moved out of `App.jsx` into `useAutosave` (`58986e8`); `useConfirmQueue` came earlier. `App.jsx` is still about 1,000 lines and `Canvas.jsx` about 1,500. | Left on purpose: splitting the Canvas drag and touch code risks breaking it for no visible gain. |
 | **N6** Long comments | **Partly done.** Comments that only told old history are trimmed (`885f4af`). | The Drive files weren't included. Trim when next changing them. |
 | **L8** Single-page PDF | **Kept.** A very large tree prints small. The README says so. | Larger paper or several pages, if wanted. |
-| **L4** Approximate years | **Kept.** Years are digits only, and the form and README say so. | An "approximate" tick box, if wanted. |
+| **L4** Approximate years | **Done** for years of birth and death: an **Approximate** box under each, shown as "c. 1890". The years themselves are still digits only. | The same for partnership years, if wanted. |
 | Major upgrades | **Not started.** React 19, Konva 10, Tailwind 4 and jsdom 31 are out. `npm audit` reports 0 vulnerabilities. | Separate work. React and react-konva have to move together. |
 
 **Not tested by either audit:** real Google sign-in and Drive (only a fake one), Safari, Firefox, physical phones, and an actual screen reader. Drive sync should be tried with a real client ID before it's relied on.

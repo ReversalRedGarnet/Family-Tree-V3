@@ -1,5 +1,5 @@
 import { wouldCreateCycle, generationOffset, isBirthLink } from './generations';
-import { getPersonDateWarnings, getParentChildAgeWarnings, parseYear } from './dates';
+import { getPersonDateWarnings, getParentChildAgeWarnings, parseYear, isApprox, APPROX_LEEWAY } from './dates';
 import { linksOf } from './links';
 import { formatName, nameById } from './names';
 
@@ -170,8 +170,27 @@ export function describeDeleteImpact(personIdOrIds, people, relationships) {
 // card would collide with every other one. Same name but a different
 // birth year is a grandparent and grandchild sharing a name, which is
 // common and entirely legitimate, so that isn't treated as a duplicate.
+//
+// An approximate year of birth matches any within APPROX_LEEWAY of it. When
+// editing (`excludeId`), such a close match only counts if the name, gender
+// or year has changed, or every later save would ask about it again.
 
 const squash = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+const identity = (person) =>
+  [
+    squash(person?.firstName),
+    squash(person?.lastName),
+    squash(person?.gender),
+    squash(person?.birthYear),
+    isApprox(person, 'birthYear'),
+  ].join('|');
+
+function isCloseBirthYear(a, b) {
+  if (!isApprox(a, 'birthYear') && !isApprox(b, 'birthYear')) return false;
+  const [yearA, yearB] = [parseYear(a.birthYear), parseYear(b.birthYear)];
+  return yearA !== null && yearB !== null && Math.abs(yearA - yearB) <= APPROX_LEEWAY;
+}
 
 export function findDuplicatePerson(data, people, excludeId = null) {
   const first = squash(data?.firstName);
@@ -181,17 +200,20 @@ export function findDuplicatePerson(data, people, excludeId = null) {
   const birth = squash(data?.birthYear);
   const gender = squash(data?.gender);
 
-  const match = Object.values(people).find((person) => {
-    if (!person || person.id === excludeId) return false;
-    return (
+  const namesakes = Object.values(people).filter(
+    (person) =>
+      person &&
+      person.id !== excludeId &&
       squash(person.firstName) === first &&
       squash(person.lastName) === last &&
-      squash(person.birthYear) === birth &&
       squash(person.gender) === gender
-    );
-  });
+  );
+  const sameYear = namesakes.find((person) => squash(person.birthYear) === birth);
+  if (sameYear) return sameYear;
 
-  return match || null;
+  const before = excludeId === null ? null : people[excludeId];
+  if (before && identity(before) === identity(data)) return null;
+  return namesakes.find((person) => isCloseBirthYear(person, data)) || null;
 }
 
 const listNames = (names) =>
