@@ -194,9 +194,7 @@ src/
     or no status) if they have exactly one, otherwise on **Not recorded**:
     separated, divorced and widowed partners are never assumed. Both parents
     are linked as birth parents; for another kind, [edit the
-    link](#editing-and-removing-links) afterwards. If the person is deleted in
-    another tab while the form is open, the form says so and keeps what you've
-    typed, and the child can't be added until they're back.
+    link](#editing-and-removing-links) afterwards.
   - **Add a sibling** links the newcomer to the same parents if any are on
     record, with the same kind of link to each (an adoptive parent stays
     adoptive), and joins them to the person's whole sibling group. When the
@@ -207,6 +205,10 @@ src/
     answer applies to everyone whose own parents don't say otherwise. A step
     sibling isn't linked to the person's parent, and an adopted one is linked
     as an adopted child.
+
+  If the person is deleted in another tab while one of these forms is open, the
+  form says so and keeps what you've typed, and nobody can be added until
+  they're back.
 
 Only first name, last name, gender and living status are asked for up front;
 everything else is optional. Names are capped at 80 characters. Saving

@@ -127,12 +127,14 @@ export default function PersonModal({
   // settle: { name, parentName } of the person they're a sibling of, and of
   // their one recorded parent, if any. The answer goes to onSave.
   siblingOf = null,
-  // Set when adding a child: { name, gone, asks, options, preselectedId }.
-  // `name` is the parent the form was opened from, and `gone` is true once
-  // they're off the board. `asks` shows the question about the other parent,
-  // with `options` as [{ id, name, label }]. The answer, an id or null, goes
-  // to onSave.
+  // Set when adding a child: { name, asks, options, preselectedId }. `name`
+  // is the parent the form was opened from. `asks` shows the question about
+  // the other parent, with `options` as [{ id, name, label }]. The answer, an
+  // id or null, goes to onSave.
   childOf = null,
+  // Set once the person this parent, child or sibling was to be linked to is
+  // off the board: { name, kind }. Nothing can be saved until they're back.
+  goneRelative = null,
   onSave,
   onCancel,
   // Closing with unsaved changes, other than by Cancel, asks through this.
@@ -212,7 +214,7 @@ export default function PersonModal({
   const close = () => {
     const start = filledFromRef.current?.values;
     const changed =
-      (siblingOf && siblingType !== 'full') ||
+      siblingType !== 'full' ||
       (childOf && otherParentId !== preselectedId) ||
       (start && Object.keys(start).some((key) => form[key] !== start[key]));
     if (changed) confirmDiscard(onCancel);
@@ -223,7 +225,7 @@ export default function PersonModal({
   // rather than keeping a value nobody can see and then warning about it.
   const save = () => {
     const data = deceased ? form : { ...form, deathYear: '', deathYearApprox: false };
-    if (childOf?.gone) return;
+    if (goneRelative) return;
     if (siblingOf) onSave(data, siblingType);
     else if (childOf) onSave(data, chosenParentId);
     else onSave(data);
@@ -238,18 +240,19 @@ export default function PersonModal({
       onSubmit={save}
       size="md"
     >
-      {childOf?.gone && (
+      {goneRelative && (
         // Sticky, so it's seen wherever the form is scrolled to.
         <p
           role="alert"
           className="sticky top-0 z-10 mb-4 rounded-xl border border-rose bg-white px-3 py-2.5 text-sm text-rose"
         >
-          {childOf.name} is no longer on the board, so this child can't be added. What you've typed is still here. If{' '}
-          {childOf.name} was deleted in another tab, press Undo there to bring them back, then add the child.
+          {goneRelative.name} is no longer on the board, so this {goneRelative.kind} can't be added. What you've typed is
+          still here. If {goneRelative.name} was deleted in another tab, press Undo there to bring them back, then add the{' '}
+          {goneRelative.kind}.
         </p>
       )}
 
-      {childOf?.asks && !childOf.gone && (
+      {childOf?.asks && !goneRelative && (
         <div className="mb-5 rounded-xl border border-cyan-soft bg-paper p-3.5">
           <OtherParentField
             options={childOf.options}
@@ -260,7 +263,7 @@ export default function PersonModal({
         </div>
       )}
 
-      {siblingOf && (
+      {siblingOf && !goneRelative && (
         <div className="mb-5 space-y-2 rounded-xl border border-cyan-soft bg-paper p-3.5">
           <SiblingTypeField
             label={`How is this person related to ${siblingOf.name}?`}
@@ -510,7 +513,7 @@ export default function PersonModal({
         </button>
         <button
           type="submit"
-          disabled={Boolean(childOf?.gone)}
+          disabled={Boolean(goneRelative)}
           className="flex-1 rounded-xl bg-cyan-deep px-4 py-2.5 font-medium text-white transition-colors hover:bg-ink disabled:cursor-not-allowed disabled:opacity-40"
         >
           {mode === 'edit' ? 'Save changes' : 'Add person'}

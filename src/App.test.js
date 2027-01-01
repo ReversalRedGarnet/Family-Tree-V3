@@ -1148,3 +1148,116 @@ describe('Add a child asks who the other parent is', () => {
     });
   });
 });
+
+describe('adding a parent or sibling of someone another tab deletes', () => {
+  const write = (people, relationships = {}) =>
+    window.localStorage.setItem(KEY, JSON.stringify({ version: 1, people, relationships }));
+  const fromOtherTab = (people, relationships) => {
+    write(people, relationships);
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+  };
+  const ann = P('ann', 'Ann', 360);
+  const bea = P('bea', 'Bea', 764);
+  const mum = P('mum', 'Mum', 1168);
+  const open = (kind, people = { ann, bea }, relationships = {}) => {
+    write(people, relationships);
+    render(h(App));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Ann Lee' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: `Add a ${kind}` }));
+  };
+  const form = () => within(screen.getByRole('dialog', { name: 'Add a person' }));
+  const firstName = () => form().getByLabelText('First name');
+  const type = (value) => fireEvent.change(firstName(), { target: { value } });
+  const addButton = () => form().getByRole('button', { name: 'Add person' });
+  const saved = () => JSON.parse(window.localStorage.getItem(KEY));
+  const named = (name) => Object.values(saved().people).filter((p) => p.firstName === name);
+  const linksOfNew = () => {
+    const [{ id }] = named('New');
+    return Object.values(saved().relationships)
+      .filter((r) => r.a === id || r.b === id)
+      .map((r) => [r.kind, r.a === id ? 'new' : r.a, r.b === id ? 'new' : r.b, r.type]);
+  };
+  const siblingQuestion = () => form().queryByText(/How is this person related to/);
+
+  describe.each([
+    ['parent', [['parent', 'new', 'ann', undefined]]],
+    ['sibling', [['sibling', 'ann', 'new', 'full']]],
+  ])('%s', (kind, links) => {
+    it('says so, keeps what was typed and adds nobody', () => {
+      open(kind);
+      type('New');
+      fromOtherTab({ bea });
+      const message = form().getByRole('alert').textContent;
+      expect(message).toMatch(new RegExp(`Ann Lee is no longer on the board, so this ${kind} can't be added`));
+      expect(message).toMatch(/press Undo there to bring them back, then add the/);
+      expect(firstName().value).toBe('New');
+      expect(addButton().disabled).toBe(true);
+      act(() => firstName().form.requestSubmit());
+      expect(named('New')).toEqual([]);
+      expect(firstName().value).toBe('New');
+    });
+
+    it('can be saved, with the link, once they are back', () => {
+      open(kind);
+      type('New');
+      fromOtherTab({ bea });
+      fromOtherTab({ ann, bea });
+      expect(form().queryByRole('alert')).toBe(null);
+      fireEvent.click(addButton());
+      expect(linksOfNew()).toEqual(links);
+    });
+
+    it('adds nobody if they go while the duplicate question is open', () => {
+      open(kind);
+      type('Bea');
+      fireEvent.change(form().getByLabelText('Last name'), { target: { value: 'Lee' } });
+      fireEvent.click(form().getByRole('radio', { name: 'Female' }));
+      fireEvent.click(addButton());
+      fromOtherTab({ bea });
+      fireEvent.click(screen.getByRole('button', { name: 'Add anyway' }));
+      expect(named('Bea').length).toBe(1);
+      expect(dialogTitles()).toEqual(['Add a person']);
+      expect(firstName().value).toBe('Bea');
+      expect(screen.getByText(new RegExp(`so the ${kind} wasn't added`))).toBeTruthy();
+    });
+  });
+
+  it('the kind of sibling is hidden while they are gone, and comes back as it was', () => {
+    open('sibling');
+    fireEvent.click(form().getByRole('radio', { name: 'Other' }));
+    type('New');
+    fromOtherTab({ bea });
+    expect(siblingQuestion()).toBe(null);
+    fromOtherTab({ ann, bea });
+    expect(siblingQuestion()).toBeTruthy();
+    fireEvent.click(addButton());
+    expect(linksOfNew()).toEqual([['sibling', 'ann', 'new', 'half']]);
+  });
+
+  it('a kind of sibling that was never asked is not asked about someone gone', () => {
+    const birth = (id, a) => ({ id, kind: 'parent', a, b: 'ann', type: 'birth' });
+    open('sibling', { ann, bea, mum }, { r1: birth('r1', 'mum'), r2: birth('r2', 'bea') });
+    expect(siblingQuestion()).toBe(null);
+    fromOtherTab({ bea, mum });
+    expect(siblingQuestion()).toBe(null);
+  });
+
+  it('a changed kind of sibling still counts as unsaved while they are gone', () => {
+    open('sibling');
+    fireEvent.click(form().getByRole('radio', { name: 'Other' }));
+    fromOtherTab({ bea });
+    escape();
+    expect(dialogTitles()).toEqual(['Add a person', 'Discard your changes?']);
+  });
+
+  it('adding someone unrelated is never blocked', () => {
+    write({ ann, bea });
+    render(h(App));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add person' })[0]);
+    type('New');
+    fromOtherTab({ bea });
+    expect(form().queryByRole('alert')).toBe(null);
+    fireEvent.click(addButton());
+    expect(named('New').length).toBe(1);
+  });
+});

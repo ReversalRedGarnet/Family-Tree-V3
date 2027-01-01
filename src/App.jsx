@@ -277,10 +277,17 @@ export default function App() {
     });
   }, [selectedIds, tree, pushToast, requestDeletePerson, nameOf, askConfirm, deleteImpactText]);
 
+  // Adding a parent, child or sibling of someone who has since gone from the
+  // board, which another tab can do while the form is open.
+  const goneRelative = useMemo(() => {
+    const { kind, relativeId, relativeName } = personModal.pending ?? {};
+    return relativeId && !people[relativeId] ? { name: relativeName, kind } : null;
+  }, [personModal.pending, people]);
+
   // Adding a sibling asks what kind only when the parents don't say.
   const siblingOf = useMemo(() => {
-    const id = personModal.pending?.siblingId;
-    if (!id || newSiblingType(id, relationships)) return null;
+    const { kind, relativeId: id } = personModal.pending ?? {};
+    if (kind !== 'sibling' || newSiblingType(id, relationships)) return null;
     const [parentId] = parentsOf(id, relationships);
     return { name: nameOf(id), parentName: parentId ? nameOf(parentId) : null };
   }, [personModal.pending, relationships, nameOf]);
@@ -288,12 +295,11 @@ export default function App() {
   // Adding a child: who it's a child of, and who else could be a parent. Kept
   // up to date with the board, which another tab can change meanwhile.
   const childOf = useMemo(() => {
-    const { kind, parentId, parentName, asks, preselectedId } = personModal.pending ?? {};
+    const { kind, relativeId, asks, preselectedId } = personModal.pending ?? {};
     if (kind !== 'child') return null;
-    const { options } = otherParentChoices(parentId, people, relationships);
+    const { options } = otherParentChoices(relativeId, people, relationships);
     return {
-      name: people[parentId] ? nameOf(parentId) : parentName,
-      gone: !people[parentId],
+      name: nameOf(relativeId),
       asks,
       options: labelPartners(options, people),
       preselectedId,
@@ -312,6 +318,17 @@ export default function App() {
       }
 
       const pending = personModal.pending || {};
+      const { relativeId } = pending;
+
+      // Another tab can have removed someone while the duplicate question was
+      // open. Nobody is added without a link that was asked for; the form is
+      // still open, and shows what changed.
+      const now = graphRef.current;
+      const refuse = (why) => pushToast(`${why}, so the ${pending.kind} wasn't added.`, 'warning', 6000);
+      if (relativeId && !now.people[relativeId]) {
+        refuse(`${pending.relativeName} is no longer on the board`);
+        return;
+      }
 
       // Whatever opened the form decides how the new person arrives linked
       // and who they want to sit near. It never picks a side: the slot
@@ -323,35 +340,24 @@ export default function App() {
       let opts = { x: pending.x };
 
       if (pending.kind === 'child') {
-        // Another tab can have removed either parent while the duplicate
-        // question was open. Nobody is added without a link that was asked
-        // for; the form is still open, and shows what changed.
-        const now = graphRef.current;
-        const gone = !now.people[pending.parentId];
-        const { options } = otherParentChoices(pending.parentId, now.people, now.relationships);
-        if (gone || (answer && !options.some((option) => option.id === answer))) {
-          pushToast(
-            gone
-              ? `${pending.parentName} is no longer on the board, so the child wasn't added.`
-              : "The other parent you chose is no longer listed, so the child wasn't added. Check the form and try again.",
-            'warning',
-            6000
-          );
+        const { options } = otherParentChoices(relativeId, now.people, now.relationships);
+        if (answer && !options.some((option) => option.id === answer)) {
+          refuse('The other parent you chose is no longer listed');
           return;
         }
-        const parentIds = answer ? [pending.parentId, answer] : [pending.parentId];
+        const parentIds = answer ? [relativeId, answer] : [relativeId];
         buildLinks = (id) => parentIds.map((parentId) => ({ kind: 'parent', a: parentId, b: id }));
         // Under the middle of its parents — both of them, when there are two.
         opts = { anchorIds: parentIds };
-      } else if (pending.kind === 'parent' && pending.childId) {
-        buildLinks = (id) => [{ kind: 'parent', a: id, b: pending.childId }];
+      } else if (pending.kind === 'parent') {
+        buildLinks = (id) => [{ kind: 'parent', a: id, b: relativeId }];
         // Directly above the child.
-        opts = { anchorIds: [pending.childId] };
-      } else if (pending.kind === 'sibling' && pending.siblingId) {
-        buildLinks = (id) => planNewSibling(pending.siblingId, id, answer, relationships);
+        opts = { anchorIds: [relativeId] };
+      } else if (pending.kind === 'sibling') {
+        buildLinks = (id) => planNewSibling(relativeId, id, answer, relationships);
         // Beside them. A spouse already sitting to the right sends the
         // sibling left, and vice versa, without either side being preferred.
-        opts = { anchorIds: [pending.siblingId] };
+        opts = { anchorIds: [relativeId] };
       }
 
       tree.addRelative(formData, buildLinks, opts);
@@ -668,6 +674,8 @@ export default function App() {
       const childHint = preselectedId
         ? `Linked to ${nameOf(preselectedId)} too, unless you change it.`
         : 'You can choose the other parent.';
+      // The name is kept for saying who's missing, if another tab deletes them.
+      const relative = { relativeId: id, relativeName: nameOf(id) };
 
       setContextMenu({
         open: true,
@@ -687,17 +695,16 @@ export default function App() {
           { divider: true },
           {
             label: 'Add a parent',
-            onSelect: () => openAddPerson({ kind: 'parent', childId: id }),
+            onSelect: () => openAddPerson({ kind: 'parent', ...relative }),
           },
           {
             label: 'Add a child',
             hint: asks ? childHint : undefined,
-            onSelect: () =>
-              openAddPerson({ kind: 'child', parentId: id, parentName: nameOf(id), asks, preselectedId }),
+            onSelect: () => openAddPerson({ kind: 'child', ...relative, asks, preselectedId }),
           },
           {
             label: 'Add a sibling',
-            onSelect: () => openAddPerson({ kind: 'sibling', siblingId: id }),
+            onSelect: () => openAddPerson({ kind: 'sibling', ...relative }),
           },
           { divider: true },
           { label: 'Select multiple', onSelect: armSelect },
@@ -978,6 +985,7 @@ export default function App() {
         relationships={relationships}
         siblingOf={siblingOf}
         childOf={childOf}
+        goneRelative={goneRelative}
         onSave={handlePersonSave}
         onCancel={() => setPersonModal(CLOSED_PERSON)}
         confirmDiscard={confirmDiscard}
