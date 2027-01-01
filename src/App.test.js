@@ -928,3 +928,223 @@ describe('duplicates with approximate years', () => {
     expect(screen.getByText(/the same name, gender and year of birth/)).toBeTruthy();
   });
 });
+
+describe('Add a child asks who the other parent is', () => {
+  const partner = (id, b, status) => ({ id, kind: 'partner', a: 'ann', b, type: 'marriage', ...(status ? { status } : {}) });
+  const board = () =>
+    Object.fromEntries(['Ann', 'Ben', 'Cy'].map((name, i) => [name.toLowerCase(), P(name.toLowerCase(), name, 360 + 404 * i)]));
+  const write = (people, rels) =>
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({ version: 1, people, relationships: Object.fromEntries(rels.map((rel) => [rel.id, rel])) })
+    );
+  const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Actions for Ann Lee' }));
+  const menuItem = () => screen.getByRole('menuitem', { name: /^Add a child/ });
+  const open = (rels, people = board()) => {
+    write(people, rels);
+    render(h(App));
+    openMenu();
+    fireEvent.click(menuItem());
+  };
+  const question = () => screen.queryByRole('radiogroup', { name: 'Who is the other parent?' });
+  const radios = () => within(question()).getAllByRole('radio');
+  const options = () => radios().map((r) => r.textContent);
+  const chosen = () => radios().find((r) => r.getAttribute('aria-checked') === 'true').textContent;
+  const choose = (name) => fireEvent.click(within(question()).getByRole('radio', { name }));
+  const firstName = () => screen.getByLabelText('First name');
+  const type = (name = 'New') => fireEvent.change(firstName(), { target: { value: name } });
+  const addButton = () => screen.getAllByRole('button', { name: 'Add person' }).at(-1);
+  const add = () => fireEvent.click(addButton());
+  const saved = () => JSON.parse(window.localStorage.getItem(KEY));
+  const named = (name) => Object.values(saved().people).filter((p) => p.firstName === name);
+  const parentLinks = (id = named('New')[0].id) =>
+    Object.values(saved().relationships)
+      .filter((r) => r.kind === 'parent' && r.b === id)
+      .map(({ a, type: kind }) => [a, kind ?? 'birth'])
+      .sort();
+
+  it('is not asked without a partner, and the child gets the one parent', () => {
+    open([]);
+    expect(question()).toBe(null);
+    type();
+    add();
+    expect(parentLinks()).toEqual([['ann', 'birth']]);
+  });
+
+  it('starts on the current partner, with exes and Not recorded after them', () => {
+    open([partner('r1', 'cy', 'divorced'), partner('r2', 'ben', 'together')]);
+    expect(options()).toEqual(['Ben Lee · Current partner', 'Cy Lee · Divorced', 'Not recorded']);
+    expect(chosen()).toBe('Ben Lee · Current partner');
+    type();
+    add();
+    expect(parentLinks()).toEqual([['ann', 'birth'], ['ben', 'birth']]);
+  });
+
+  it('a partner with no status recorded is labelled Current partner', () => {
+    open([partner('r1', 'ben')]);
+    expect(options()).toEqual(['Ben Lee · Current partner', 'Not recorded']);
+  });
+
+  it('an ex can be chosen: both are birth parents, and the card lands between them, in one undo step', () => {
+    open([partner('r1', 'cy', 'divorced'), partner('r2', 'ben', 'together')]);
+    choose('Cy Lee · Divorced');
+    type();
+    add();
+    expect(parentLinks()).toEqual([['ann', 'birth'], ['cy', 'birth']]);
+    // Ann is at 360 and Cy at 1168.
+    expect(named('New')[0].position.x).toBe(764);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(Object.keys(saved().people).sort()).toEqual(['ann', 'ben', 'cy']);
+    expect(Object.keys(saved().relationships).sort()).toEqual(['r1', 'r2']);
+  });
+
+  it('with only an ex, starts on Not recorded and lands under the person', () => {
+    open([partner('r1', 'ben', 'divorced')]);
+    expect(chosen()).toBe('Not recorded');
+    type();
+    add();
+    expect(parentLinks()).toEqual([['ann', 'birth']]);
+    expect(named('New')[0].position.x).toBe(360);
+  });
+
+  it('someone divorced then remarried is listed once, as current', () => {
+    open([partner('r1', 'ben', 'divorced'), partner('r2', 'ben', 'together')]);
+    expect(options()).toEqual(['Ben Lee · Current partner', 'Not recorded']);
+    expect(chosen()).toBe('Ben Lee · Current partner');
+  });
+
+  it('two partners with the same name get their years of birth', () => {
+    const people = board();
+    people.cy = { ...people.cy, firstName: 'Ben', birthYear: '1950', birthYearApprox: true };
+    open([partner('r1', 'ben', 'together'), partner('r2', 'cy', 'divorced')], people);
+    expect(options()).toEqual(['Ben Lee · Current partner', 'Ben Lee (b. c. 1950) · Divorced', 'Not recorded']);
+  });
+
+  it('is one Tab stop, and the arrow keys choose', () => {
+    open([partner('r1', 'ben', 'together'), partner('r2', 'cy', 'divorced')]);
+    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+    radios()[0].focus();
+    fireEvent.keyDown(radios()[0], { key: 'ArrowDown' });
+    expect(chosen()).toBe('Cy Lee · Divorced');
+    expect(document.activeElement).toBe(radios()[1]);
+  });
+
+  it('describes what the answer does', () => {
+    open([partner('r1', 'ben', 'together')]);
+    const note = () => document.getElementById(question().getAttribute('aria-describedby')).textContent;
+    expect(note()).toMatch(/linked to Ann Lee and Ben Lee as their birth child.*edit that link/);
+    choose('Not recorded');
+    expect(note()).toMatch(/linked to Ann Lee only/);
+  });
+
+  it.each([
+    ['a current partner', [partner('r1', 'ben', 'together')], 'Add a childLinked to Ben Lee too, unless you change it.'],
+    ['only an ex', [partner('r1', 'ben', 'divorced')], 'Add a childYou can choose the other parent.'],
+    ['no partner', [], 'Add a child'],
+  ])('the menu says what to expect with %s', (_, rels, text) => {
+    write(board(), rels);
+    render(h(App));
+    openMenu();
+    expect(menuItem().textContent).toBe(text);
+  });
+
+  it('a changed answer is asked about before closing, and is not remembered', () => {
+    open([partner('r1', 'ben', 'together')]);
+    choose('Not recorded');
+    escape();
+    expect(dialogTitles()).toEqual(['Add a person', 'Discard your changes?']);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    openMenu();
+    fireEvent.click(menuItem());
+    expect(chosen()).toBe('Ben Lee · Current partner');
+    escape();
+    expect(dialogTitles()).toEqual([]);
+  });
+
+  // Fills the form in to match someone already on the board, and presses Add.
+  const addTwin = () => {
+    type('Twin');
+    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Lee' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Female' }));
+    add();
+    expect(dialogTitles()).toContain('You already added this person');
+  };
+  const withTwin = (people) => ({ ...people, twin: P('twin', 'Twin', 1572) });
+  const addAnyway = () => fireEvent.click(screen.getByRole('button', { name: 'Add anyway' }));
+
+  it('the answer is kept through the duplicate question', () => {
+    open([partner('r1', 'ben', 'divorced')], withTwin(board()));
+    choose('Ben Lee · Divorced');
+    addTwin();
+    addAnyway();
+    const added = named('Twin').find((p) => p.id !== 'twin');
+    expect(parentLinks(added.id)).toEqual([['ann', 'birth'], ['ben', 'birth']]);
+  });
+
+  describe('when another tab changes the board while the form is open', () => {
+    const rels = [partner('r1', 'ben', 'together'), partner('r2', 'cy', 'divorced')];
+    const without = (id) => {
+      const people = board();
+      delete people[id];
+      return people;
+    };
+    const fromOtherTab = (people, links) => {
+      write(people, links);
+      act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+    };
+
+    it('a chosen partner who is gone turns into Not recorded, never someone else, and the form says so', () => {
+      open(rels);
+      type();
+      fromOtherTab(without('ben'), [rels[1]]);
+      expect(options()).toEqual(['Cy Lee · Divorced', 'Not recorded']);
+      expect(chosen()).toBe('Not recorded');
+      expect(screen.getByText(/partner you had chosen is no longer/)).toBeTruthy();
+      add();
+      expect(parentLinks()).toEqual([['ann', 'birth']]);
+    });
+
+    it.each([['with partners', rels], ['with none', []]])(
+      'if the person themselves is deleted (%s), the form says so, keeps what was typed and adds nobody',
+      (_, links) => {
+        open(links);
+        type();
+        fromOtherTab(without('ann'), []);
+        expect(dialogTitles()).toEqual(['Add a person']);
+        const form = within(screen.getByRole('dialog', { name: 'Add a person' }));
+        expect(form.getByRole('alert').textContent).toMatch(/Ann Lee is no longer on the board/);
+        expect(firstName().value).toBe('New');
+        expect(addButton().disabled).toBe(true);
+        act(() => firstName().form.requestSubmit());
+        expect(named('New')).toEqual([]);
+        expect(firstName().value).toBe('New');
+      }
+    );
+
+    it('bringing them back lets the child be added, with the answer as it was', () => {
+      open(rels);
+      choose('Cy Lee · Divorced');
+      type();
+      fromOtherTab(without('ann'), []);
+      fromOtherTab(board(), rels);
+      expect(screen.queryByText(/Ann Lee is no longer on the board/)).toBe(null);
+      expect(chosen()).toBe('Cy Lee · Divorced');
+      add();
+      expect(parentLinks()).toEqual([['ann', 'birth'], ['cy', 'birth']]);
+    });
+
+    it.each([
+      ['the person', 'ann', /Ann Lee is no longer on the board/],
+      ['the chosen partner', 'ben', /partner you had chosen is no longer/],
+    ])('%s going while the duplicate question is open adds nobody, and keeps the form', (_, id, message) => {
+      open(rels, withTwin(board()));
+      addTwin();
+      fromOtherTab(withTwin(without(id)), []);
+      addAnyway();
+      expect(named('Twin').length).toBe(1);
+      expect(dialogTitles()).toEqual(['Add a person']);
+      expect(firstName().value).toBe('Twin');
+      expect(screen.getAllByText(message).length).toBeGreaterThan(0);
+    });
+  });
+});

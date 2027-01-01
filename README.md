@@ -143,7 +143,7 @@ src/
     Legend.jsx              The line key
     PersonModal.jsx         Add/edit a person; their links (Edit, Unlink); Delete
     RelationshipModal.jsx   Create or edit one link
-    FormFields.jsx          Field style, label, radio group, sibling type, year input and Approximate box shared by the dialogs
+    FormFields.jsx          Field style, label, radio group, sibling type, other parent, year input and Approximate box shared by the dialogs
     ExportModal.jsx         Name, Look, PNG/PDF
     ContextMenu.jsx         The menus: right-click, long-press, or a click on empty board
     ConfirmDialog.jsx       Yes/no question, with an optional "decide later"
@@ -187,10 +187,16 @@ src/
   right-click empty board → **Add a person here**.
 - Right-click a card (or use **⋯** next to them in the people list):
   - **Add a parent** adds one parent above them. No second parent is needed.
-  - **Add a child** adds a child below them. If they have exactly one current
-    partner (status "together", or no status), the child is linked to both;
-    otherwise just to this person. Separated, divorced and widowed partners
-    are never assumed.
+  - **Add a child** adds a child below them. If they have any partners on
+    record, the form asks **Who is the other parent?** and lists each of them
+    once, with their status (current, separated, divorced or widowed), then
+    **Not recorded**. It starts on their current partner (status "together",
+    or no status) if they have exactly one, otherwise on **Not recorded**:
+    separated, divorced and widowed partners are never assumed. Both parents
+    are linked as birth parents; for another kind, [edit the
+    link](#editing-and-removing-links) afterwards. If the person is deleted in
+    another tab while the form is open, the form says so and keeps what you've
+    typed, and the child can't be added until they're back.
   - **Add a sibling** links the newcomer to the same parents if any are on
     record, with the same kind of link to each (an adoptive parent stays
     adoptive), and joins them to the person's whole sibling group. When the
@@ -316,8 +322,8 @@ several.
 - **Tab** stays inside the top dialog.
 - **Enter** in any field of the person form saves it, except in Notes, where
   it starts a new line.
-- **Gender**, **Living status**, the kind of siblings and the export **Look**
-  work like radio buttons: one Tab stop each, and the arrow keys choose.
+- **Gender**, **Living status**, the other parent, the kind of siblings and
+  the export **Look** work like radio buttons: one Tab stop each, and the arrow keys choose.
 - When a dialog closes, focus goes back to whatever opened it. After an
   **Unlink**, it moves to the next link in the list.
 - Fields that have an (i) hint are labelled for screen readers, with the hint
@@ -672,8 +678,8 @@ controls.
 - A PDF is always a single A4 page, so a very large tree prints small.
 - Years only, as digits. No months or days, and no ranges or decades. Only
   years of birth and death can be marked approximate.
-- **Add a child** links to the one current partner if there is exactly one.
-  There's no picker for choosing among several.
+- **Add a child** offers only the person's partners as the other parent. To
+  link anyone else, drag the child's card onto theirs afterwards.
 - The board's grid is a fixed CSS background rather than something that
   pans or zooms with the cards.
 - No photos.

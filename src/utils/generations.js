@@ -160,6 +160,31 @@ export function activePartnersOf(personId, relationships) {
     .map((rel) => (rel.a === personId ? rel.b : rel.a));
 }
 
+// Current first, then separated, then the ended ones.
+const partnershipRank = (status) => (status === 'together' ? 0 : status === 'separated' ? 1 : 2);
+
+// Who could be the other parent of a new child of `personId`: everyone
+// they've been partners with, whether or not it ended, each listed once.
+// Someone with more than one record (divorced, then remarried) goes by the
+// most current one, or the latest added when they're equally so.
+// `preselectedId` is the partner it's safe to assume: the one current
+// partner, if there is exactly one.
+export function otherParentChoices(personId, people, relationships) {
+  const statusOf = new Map();
+  linksOf(personId, relationships).forEach((rel) => {
+    if (rel.kind !== 'partner') return;
+    const id = rel.a === personId ? rel.b : rel.a;
+    if (!people[id]) return;
+    const status = rel.status || 'together';
+    if (!statusOf.has(id) || partnershipRank(status) <= partnershipRank(statusOf.get(id))) statusOf.set(id, status);
+  });
+  const options = [...statusOf]
+    .map(([id, status]) => ({ id, status }))
+    .sort((a, b) => partnershipRank(a.status) - partnershipRank(b.status));
+  const current = new Set(activePartnersOf(personId, relationships).filter((id) => people[id]));
+  return { options, preselectedId: current.size === 1 ? [...current][0] : null };
+}
+
 // When A and B become partners, either one may already have a child on
 // record from before this relationship existed -- a blended family. That
 // child might also belong to the new partner, or might not (a step-parent

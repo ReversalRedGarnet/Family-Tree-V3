@@ -126,6 +126,45 @@ export function SiblingTypeField({ label, hint, value, onChange, suggested }) {
   );
 }
 
+// Who the other parent of a new child is. `value` is a partner's id, or null
+// for "Not recorded". One option to a row, tall enough to tap.
+export function OtherParentField({ options, value, onChange, note }) {
+  const id = useId();
+  const choices = [...options, { id: null, label: 'Not recorded' }];
+  return (
+    <div>
+      <Label>
+        <span id={`${id}-label`}>Who is the other parent?</span>
+      </Label>
+      <RadioGroup
+        className="space-y-2"
+        aria-labelledby={`${id}-label`}
+        aria-describedby={`${id}-note`}
+        options={choices}
+        value={value}
+        onChange={onChange}
+      >
+        {(option, radioProps) => (
+          <button
+            key={option.id ?? 'none'}
+            {...radioProps}
+            className={`block min-h-11 w-full break-words rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition-colors ${
+              value === option.id
+                ? 'border-cyan bg-cyan-wash text-cyan-deep'
+                : 'border-hairline bg-white text-ink hover:border-cyan-soft'
+            }`}
+          >
+            {option.label}
+          </button>
+        )}
+      </RadioGroup>
+      <p id={`${id}-note`} className="mt-2 text-xs leading-snug text-mist">
+        {note}
+      </p>
+    </div>
+  );
+}
+
 // Years only. Strips anything that isn't a digit so the field can't hold
 // something the tree won't be able to read back.
 export function YearInput({ value, onChange, placeholder, disabled, describedBy, className = FIELD }) {
